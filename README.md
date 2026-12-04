@@ -34,7 +34,7 @@ O projeto utiliza três arquivos CSV exportados do sistema SCADA da usina, ident
 
 > Os arquivos de dados não são versionados neste repositório, conforme orientação do projeto avaliativo. O processamento e os resultados são gerados localmente.
 
-## 🛠️ Tecnologias e Bibliotecas
+## Tecnologias e Bibliotecas
 
 O projeto é desenvolvido em Python, utilizando as seguintes ferramentas:
 
@@ -50,7 +50,7 @@ O projeto é desenvolvido em Python, utilizando as seguintes ferramentas:
 | Git e GitHub | Versionamento e gerenciamento do projeto |
 | Antigravity IDE | Ambiente de desenvolvimento |
 
-## 📁 Estrutura do Repositório
+## Estrutura do Repositório
 
 O projeto está organizado para separar os dados, os códigos-fonte e os resultados gerados durante o desenvolvimento.
 
