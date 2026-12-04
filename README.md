@@ -1,2 +1,190 @@
-# projeto-usina-solar
-Projeto avaliativo de Machine Learning e Ciência de Dados: análise de performance, previsão de geração e detecção de baixa performance em uma usina solar fotovoltaica.
+# ☀️ Produção e Performance de uma Usina Solar Fotovoltaica
+
+Projeto avaliativo de **Machine Learning e Visão Computacional — SCTEC/SENAI 2026**.
+
+## Sobre o Projeto
+
+Este projeto tem como objetivo analisar a produção e a performance de uma usina solar fotovoltaica durante o mês de outubro de 2026, utilizando dados de telemetria provenientes de um sistema SCADA (*Supervisory Control and Data Acquisition*).
+
+A proposta consiste em desenvolver um pipeline completo de Ciência de Dados, desde a exploração e preparação dos dados até a implementação de modelos de Machine Learning, buscando identificar perdas de geração, diagnosticar problemas nos inversores e detectar automaticamente períodos de baixa performance.
+
+A análise será realizada sobre uma usina composta por 20 inversores string, com potência nominal de 125 kW cada e aproximadamente 3 MWp de módulos fotovoltaicos.
+
+### Objetivos
+
+- Investigar a relação entre as condições meteorológicas e a geração de energia.
+- Calcular indicadores de desempenho, especialmente o *Performance Ratio* (PR).
+- Identificar inversores com comportamento anormal e possíveis causas de falhas.
+- Desenvolver modelos de regressão para estimar a geração esperada de um inversor saudável.
+- Desenvolver modelos de classificação para detectar intervalos de baixa performance.
+- Estimar as perdas energéticas e financeiras da usina.
+- Avaliar os modelos considerando o impacto operacional e financeiro de seus erros.
+
+## Bases de Dados
+
+O projeto utiliza três arquivos CSV exportados do sistema SCADA da usina, identificada pelo PSID 2093517.
+
+| Arquivo | Descrição |
+|---|---|
+| `inversores_5min_out2026.csv` | Telemetria dos 20 inversores, com leituras de potência, tensão, corrente, temperatura e energia. |
+| `estacao_meteorologica_5min_out2026.csv` | Dados meteorológicos, incluindo irradiância, temperatura ambiente, temperatura dos módulos e velocidade do vento. |
+| `usina_diario_out2026.csv` | Resumo diário de produção, irradiação e Performance Ratio da usina. |
+
+**Período analisado:** 01/10/2026 a 31/10/2026.
+
+> Os arquivos de dados não são versionados neste repositório, conforme orientação do projeto avaliativo. O processamento e os resultados são gerados localmente.
+
+## 🛠️ Tecnologias e Bibliotecas
+
+O projeto é desenvolvido em Python, utilizando as seguintes ferramentas:
+
+| Tecnologia | Aplicação |
+|---|---|
+| Python | Linguagem principal |
+| Pandas | Manipulação e análise de dados |
+| NumPy | Operações numéricas |
+| Matplotlib | Visualização de dados |
+| Seaborn | Visualização estatística |
+| Scikit-learn | Modelos de Machine Learning e métricas |
+| Imbalanced-learn | Técnicas de balanceamento de classes |
+| Git e GitHub | Versionamento e gerenciamento do projeto |
+| Antigravity IDE | Ambiente de desenvolvimento |
+
+## 📁 Estrutura do Repositório
+
+O projeto está organizado para separar os dados, os códigos-fonte e os resultados gerados durante o desenvolvimento.
+
+```text
+projeto-usina-solar-ml/
+│
+├── data/
+│   ├── raw/                 # Dados originais
+│   └── processed/           # Dados tratados
+│
+├── src/
+│   ├── config.py
+│   ├── fase_01_eda.py
+│   ├── fase_02_limpeza.py
+│   ├── fase_03_integracao.py
+│   ├── fase_04_performance.py
+│   ├── fase_05_regressao.py
+│   ├── fase_06_classificacao.py
+│   └── fase_07_avaliacao.py
+│
+├── outputs/
+│   ├── figures/             # Gráficos e visualizações
+│   └── tables/              # Tabelas e resultados
+│
+├── README.md
+├── requirements.txt
+└── .gitignore
+```
+
+## Etapas do Desenvolvimento
+
+A aplicação será desenvolvida em sete fases, seguindo o roteiro estabelecido no projeto avaliativo.
+
+### Fase 1 — Carga e Análise Exploratória (EDA)
+Carregamento das três bases de dados, análise estatística descritiva, identificação inicial de inconsistências e visualização das principais variáveis.
+
+### Fase 2 — Tratamento e Limpeza (Data Prep)
+Identificação e tratamento de valores ausentes, duplicidades, leituras inválidas, sensores com valores travados e outliers.
+
+### Fase 3 — Integração e Feature Engineering
+Integração das tabelas de telemetria e meteorologia, criação de novas variáveis e cálculo dos indicadores necessários para as etapas seguintes.
+
+### Fase 4 — Correlação Clima × Geração e Análise de Performance
+Análise das relações entre as condições meteorológicas e a geração de energia, cálculo do PR por inversor e identificação de equipamentos com problemas.
+
+### Fase 5 — Regressão: Modelo de Geração Esperada
+Implementação e avaliação de modelos de regressão utilizando KNN e Árvore de Decisão para estimar a geração esperada dos inversores saudáveis.
+
+### Fase 6 — Classificação: Detector de Baixa Performance
+Implementação e avaliação de modelos de classificação utilizando KNN e Árvore de Decisão para identificar intervalos de baixa performance.
+
+### Fase 7 — Avaliação e Veredito de Negócio
+Avaliação dos modelos, análise das matrizes de confusão, cálculo dos custos dos erros de classificação e escolha do modelo mais adequado para utilização na usina.
+
+## Resultados e Conclusões
+
+Esta seção será atualizada após a conclusão das análises e da implementação dos modelos.
+
+Serão apresentados:
+
+- Principais descobertas da análise exploratória.
+- Correlações identificadas entre clima e geração.
+- Inversores com problemas e suas possíveis causas.
+- Energia perdida durante outubro de 2026.
+- Estimativa de perdas financeiras.
+- Desempenho e comparação dos modelos de Machine Learning.
+- Modelo recomendado para utilização em produção e justificativa da escolha.
+
+## Dicionário de Dados
+
+O projeto utiliza variáveis provenientes das três bases SCADA, mantendo os nomes originais das colunas para facilitar a rastreabilidade dos dados.
+
+O dicionário completo das variáveis utilizadas, incluindo suas descrições, unidades e as novas colunas calculadas durante o Feature Engineering, será atualizado conforme o desenvolvimento das fases.
+
+Entre as principais variáveis derivadas estão:
+
+| Variável | Descrição |
+|---|---|
+| `potencia_instalada_kwp` | Potência instalada estimada de cada inversor. |
+| `potencia_ativa_kw` | Potência ativa convertida de W para kW. |
+| `pr_intervalo` | Performance Ratio calculado para cada intervalo. |
+| `baixa_performance` | Indicador binário de baixa performance (0 ou 1). |
+| `hora_decimal` | Horário da leitura convertido para formato decimal. |
+
+## Premissas Financeiras
+
+Para estimar o impacto financeiro das perdas e avaliar os modelos, serão utilizadas as premissas fornecidas no enunciado:
+
+| Premissa | Valor |
+|---|---:|
+| Valor da energia | R$ 0,50/kWh |
+| Custo de um Falso Positivo | R$ 0,60 por alerta indevido |
+| Custo de um Falso Negativo | Energia perdida estimada × R$ 0,50/kWh |
+
+A escolha do modelo final considerará não apenas suas métricas estatísticas, mas também o impacto financeiro e operacional dos erros de classificação.
+
+## Como Executar
+
+### 1. Clonar o repositório
+
+```bash
+git clone https://github.com/arturcorreaf/projeto-usina-solar-ml.git
+```
+
+### 2. Acessar a pasta do projeto
+
+```bash
+cd projeto-usina-solar-ml
+```
+
+### 3. Instalar as dependências
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Adicionar os dados
+
+Adicione os três arquivos CSV na pasta `data/raw/`.
+
+### 5. Executar o projeto
+
+Os scripts Python estão organizados por fase dentro da pasta `src/`.
+
+Após a implementação, cada fase poderá ser executada individualmente, seguindo a sequência definida no projeto.
+
+## Versionamento
+
+O desenvolvimento utiliza Git e GitHub para controle de versão.
+
+As funcionalidades são desenvolvidas em branches específicas, evitando alterações diretamente na branch principal (`main`).
+
+As alterações são registradas por meio de commits semânticos e integradas à `main` após a conclusão de cada etapa.
+
+
+
+*Projeto desenvolvido para fins educacionais como parte da avaliação do Módulo 1 do curso de Machine Learning e Visão Computacional — SCTEC/SENAI 2026.*
