@@ -107,17 +107,13 @@ Avaliação dos modelos, análise das matrizes de confusão, cálculo dos custos
 
 ## Resultados e Conclusões
 
-Esta seção será atualizada após a conclusão das análises e da implementação dos modelos.
+Os resultados detalhados das análises, diagnósticos, modelos de Machine Learning e avaliações financeiras estão documentados no relatório técnico do projeto.
 
-Serão apresentados:
+📄 **[Acessar o Relatório Técnico (report.md)](report.md)**
 
-- Principais descobertas da análise exploratória.
-- Correlações identificadas entre clima e geração.
-- Inversores com problemas e suas possíveis causas.
-- Energia perdida durante outubro de 2026.
-- Estimativa de perdas financeiras.
-- Desempenho e comparação dos modelos de Machine Learning.
-- Modelo recomendado para utilização em produção e justificativa da escolha.
+O relatório será atualizado ao longo do desenvolvimento, reunindo os principais resultados de cada fase e as conclusões obtidas.
+
+Ao final do projeto, esta seção também apresentará um resumo executivo com as principais descobertas, perdas identificadas e o modelo recomendado para produção.
 
 ## Dicionário de Dados
 
