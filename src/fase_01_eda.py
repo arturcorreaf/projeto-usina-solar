@@ -5,6 +5,10 @@ import pandas as pd
 # ==================================================
 # FASE 1 - CARGA E ANÁLISE EXPLORATÓRIA (EDA)
 # ==================================================
+# Objetivo:
+# Explorar as três bases de dados da usina solar,
+# identificando suas características, inconsistências
+# e possíveis problemas que orientarão a preparação.
 
 # 1.1 - Configuração dos caminhos
 
@@ -55,3 +59,39 @@ for nome, df in tabelas.items():
     print(f"Dimensões: {df.shape}")
     print("\nPrimeiras linhas:")
     print(df.head(3))
+
+# ==================================================
+# 1.4 - ANÁLISE DESCRITIVA
+# ==================================================
+
+for nome, df in tabelas.items():
+
+    print(f"\n{'=' * 60}")
+    print(f"ANÁLISE DESCRITIVA: {nome}")
+    print("=" * 60)
+
+    # Tipos de dados
+    print("\n--- TIPOS DE DADOS ---")
+    print(df.dtypes)
+
+    # Quantidade e percentual de valores nulos
+    print("\n--- VALORES NULOS ---")
+
+    nulos = pd.DataFrame({
+        "Quantidade": df.isnull().sum(),
+        "Percentual (%)": (df.isnull().mean() * 100).round(2)
+    })
+
+    print(nulos)
+
+# ==================================================
+# 1.5 - SUMÁRIO ESTATÍSTICO
+# ==================================================
+
+for nome, df in tabelas.items():
+
+    print(f"\n{'=' * 60}")
+    print(f"SUMÁRIO ESTATÍSTICO: {nome}")
+    print("=" * 60)
+
+    print(df.describe())
