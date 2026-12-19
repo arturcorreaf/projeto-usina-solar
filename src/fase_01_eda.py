@@ -1515,6 +1515,69 @@ plotar_irradiancia_potencia(
 #         e potência ativa entre os dias selecionados
 # ============================================================
 
+# Verificação dos limites da visualização comparativa.
+# As escalas fixas facilitam a comparação entre os dias,
+# mas não devem ocultar leituras relevantes para o EDA.
+
+print("\n--- VERIFICAÇÃO DO GRÁFICO COMPARATIVO ---")
+
+for dados, dia in [
+    (df_grafico, dia_alta),
+    (df_grafico_baixa, dia_baixa)
+]:
+
+    inicio_visivel = (
+        pd.Timestamp(dia) + pd.Timedelta(hours=6)
+    )
+
+    fim_visivel = (
+        pd.Timestamp(dia) + pd.Timedelta(hours=20)
+    )
+
+    fora_horario = (
+        (dados["DEVICETIME"] < inicio_visivel) |
+        (dados["DEVICETIME"] > fim_visivel)
+    ).sum()
+
+    fora_irradiancia = (
+        (dados["SLOPETRANSIENTIRRADIATION"] < 0) |
+        (dados["SLOPETRANSIENTIRRADIATION"] > 3000)
+    ).sum()
+
+    fora_potencia = (
+        (dados["potencia_total_kw"] < 0) |
+        (
+            dados["potencia_total_kw"] >
+            POTENCIA_NOMINAL_USINA_KW
+        )
+    ).sum()
+
+    print(f"\nDia analisado: {dia}")
+
+    print(
+        "Primeiro horário:",
+        dados["DEVICETIME"].min()
+    )
+
+    print(
+        "Último horário:",
+        dados["DEVICETIME"].max()
+    )
+
+    print(
+        "Irradiância máxima (W/m²):",
+        dados["SLOPETRANSIENTIRRADIATION"].max()
+    )
+
+    print(
+        "Potência máxima (kW):",
+        dados["potencia_total_kw"].max()
+    )
+
+    print("Registros fora do limite de horário:", fora_horario)
+    print("Registros fora do limite de irradiância:", fora_irradiancia)
+    print("Registros fora do limite de potência:", fora_potencia)
+    
 # Criação da figura com dois gráficos lado a lado
 fig, (ax_alta, ax_baixa) = plt.subplots(
     1, 2, figsize=(20, 7), sharey=True
@@ -2064,6 +2127,3 @@ print(
 print("\nDiretórios de saída:")
 print("Figuras:", FIGURES_DIR)
 print("Tabelas:", TABLES_DIR)
-
-print("\nPróxima fase: Tratamento e Limpeza dos Dados.")
-print("=" * 60)
