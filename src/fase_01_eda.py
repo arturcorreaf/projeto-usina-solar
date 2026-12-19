@@ -510,6 +510,128 @@ df_estatisticas_complementares.to_csv(
     TABLES_DIR / "eda_sumario_estatistico_complementar.csv",
     index=False
 )
+# ==================================================
+# 1.5.5 - DIAGNÓSTICO MENSAL DE DUPLICIDADES
+# ==================================================
+
+# Identificação de duplicatas exatas e registros
+# conflitantes com a mesma chave de identificação.
+# Nenhum registro será removido das bases originais.
+
+chaves_identificacao = {
+    "Inversores": ["PSKEY", "DEVICETIME"],
+    "Estação Meteorológica": ["PSKEY", "DEVICETIME"],
+    "Resumo Diário da Usina": ["PSKEY", "DATA"]
+}
+
+resultados_duplicidades = []
+
+for nome, df in tabelas.items():
+
+    print(f"\n--- DIAGNÓSTICO MENSAL: {nome} ---")
+
+    chaves = chaves_identificacao[nome]
+
+    # Quantidade de duplicatas completamente idênticas.
+    duplicatas_exatas = df.duplicated().sum()
+
+    # Identificação de chaves repetidas.
+    repeticoes = df.groupby(
+        chaves, dropna=False
+    ).size()
+
+    repeticoes = repeticoes[repeticoes > 1]
+
+    # Quantidade de registros excedentes por chave.
+    registros_excedentes = (
+        repeticoes - 1
+    ).sum()
+
+    # Cópia temporária sem duplicatas exatas.
+    df_sem_duplicatas = df.drop_duplicates()
+
+    # Identificação de registros que continuam
+    # repetidos mesmo após remover linhas idênticas.
+    registros_conflitantes = df_sem_duplicatas[
+        df_sem_duplicatas.duplicated(
+            subset=chaves,
+            keep=False
+        )
+    ]
+
+    # Quantidade de chaves distintas com conflitos.
+    chaves_conflitantes = len(
+        registros_conflitantes[chaves].drop_duplicates()
+    )
+
+    print("Chave de identificação:", chaves)
+
+    print("Total de registros:", len(df))
+
+    print("Duplicatas exatas:", duplicatas_exatas)
+
+    print("Chaves repetidas:", len(repeticoes))
+
+    print("Registros excedentes:", registros_excedentes)
+
+    print("Chaves conflitantes:", chaves_conflitantes)
+
+    print(
+        "Registros envolvidos em conflitos:",
+        len(registros_conflitantes)
+    )
+
+    print(
+        "Registros após remover duplicatas exatas:",
+        len(df_sem_duplicatas)
+    )
+
+    # Exibição de exemplos de registros conflitantes.
+    if not registros_conflitantes.empty:
+
+        print("\nExemplos de registros conflitantes:")
+
+        print(
+            registros_conflitantes.head(10).T.to_string()
+        )
+
+    # Armazenamento dos resultados.
+    resultados_duplicidades.append({
+        "Base": nome,
+        "Total de registros": len(df),
+        "Duplicatas exatas": duplicatas_exatas,
+        "Chaves repetidas": len(repeticoes),
+        "Registros excedentes": registros_excedentes,
+        "Chaves conflitantes": chaves_conflitantes,
+        "Registros envolvidos em conflitos": len(
+            registros_conflitantes
+        ),
+        "Registros sem duplicatas exatas": len(
+            df_sem_duplicatas
+        ),
+        "Percentual de duplicatas exatas (%)": round(
+            duplicatas_exatas / len(df) * 100, 4
+        )
+    })
+
+# Consolidação dos resultados.
+
+df_duplicidades = pd.DataFrame(
+    resultados_duplicidades
+)
+
+print("\n--- RESUMO MENSAL DE DUPLICIDADES ---")
+
+print(
+    df_duplicidades.set_index("Base").T.to_string()
+)
+
+# Exportação dos resultados.
+
+df_duplicidades.to_csv(
+    TABLES_DIR / "eda_diagnostico_duplicidades.csv",
+    index=False
+)
 
 # ==================================================
 # 1.6 - ANÁLISE VISUAL
@@ -720,8 +842,8 @@ estacao_visual["DATA_ANALISE"] = (
 # O esperado são 288 horários por dia, em intervalos de 5 minutos.
 
 datas = pd.date_range(
-    start="2026-10-01",
-    end="2026-10-31",
+    start=DATA_INICIO,
+    end=DATA_FIM,
     freq="D"
 )
 
