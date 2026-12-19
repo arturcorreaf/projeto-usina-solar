@@ -21,6 +21,7 @@ from config import (
     LIMIAR_IRRADIANCIA_WM2,
     CSV_ENCODING,
     FIGURE_DPI,
+    EXIBIR_FIGURAS,
 )
 
 # %% [markdown]
@@ -751,8 +752,9 @@ plt.savefig(
     bbox_inches="tight"
 )
 
-plt.show()
-plt.close()
+if EXIBIR_FIGURAS:
+    plt.show()
+    plt.close()
 
 # --------------------------------------------------
 # 1.6.1.1 - Histograma complementar de irradiância
@@ -836,8 +838,9 @@ plt.savefig(
     bbox_inches="tight"
 )
 
-plt.show()
-plt.close()
+if EXIBIR_FIGURAS:
+    plt.show()
+    plt.close()
 
 # --------------------------------------------------
 # 1.6.2 - Preparação e diagnóstico dos dados
@@ -1359,8 +1362,9 @@ def plotar_irradiancia_potencia(
         bbox_inches="tight"
     )
 
-    plt.show()
-    plt.close(fig)
+    if EXIBIR_FIGURAS:
+        plt.show()
+        plt.close()
 
 
 # --------------------------------------------------
@@ -1713,8 +1717,9 @@ fig.savefig(
 )
 
 
-plt.show()
-plt.close(fig)
+if EXIBIR_FIGURAS:
+    plt.show()
+    plt.close()
 
 # --------------------------------------------------
 # 1.6.6 - Gráfico 4: Boxplot da potência por inversor
@@ -1932,8 +1937,9 @@ fig.savefig(
     bbox_inches="tight"
 )
 
-plt.show()
-plt.close(fig)
+if EXIBIR_FIGURAS:
+    plt.show()
+    plt.close()
 
 # --------------------------------------------------
 # 1.6.7 - Gráfico 5: Série temporal da energia diária
@@ -2203,6 +2209,11 @@ ax.set_title(
 ax.set_xlabel("Data")
 ax.set_ylabel("Energia produzida (MWh)")
 
+# O eixo vertical inicia em zero para representar
+# a magnitude da produção energética sem amplificar
+# visualmente as diferenças entre os dias.
+
+ax.set_ylim(bottom=0)
 
 # Formatação das datas no eixo horizontal.
 # Exibição das marcações a cada dois dias.
@@ -2231,8 +2242,9 @@ fig.savefig(
     bbox_inches="tight"
 )
 
-plt.show()
-plt.close(fig)
+if EXIBIR_FIGURAS:
+    plt.show()
+    plt.close()
 
 
 # Exportação dos dados utilizados na visualização.

@@ -49,3 +49,7 @@ CSV_ENCODING = "utf-8-sig"
 # Resolução das figuras exportadas, adequada para
 # documentação e apresentação dos resultados.
 FIGURE_DPI = 300
+
+# Permite executar a análise com ou sem exibição
+# interativa das figuras.
+EXIBIR_FIGURAS = True
