@@ -1160,3 +1160,275 @@ fig.savefig(
 
 plt.show()
 plt.close(fig)
+
+# --------------------------------------------------
+# 1.6.7 - Gráfico 5: Série temporal da energia diária
+# --------------------------------------------------
+
+# Cópia da base diária para preservar os dados originais.
+
+usina_grafico = df_usina.copy()
+
+
+# Conversão da coluna de data e ordenação cronológica.
+# Conforme o dicionário de dados, DATA utiliza DD/MM/AAAA.
+
+usina_grafico["DATA"] = pd.to_datetime(
+    usina_grafico["DATA"],
+    format="%d/%m/%Y"
+)
+
+usina_grafico = usina_grafico.sort_values("DATA")
+
+
+# Verificação de duplicidades e completude da base diária.
+# Esperamos um registro por dia durante outubro de 2026.
+
+duplicatas_diarias = usina_grafico.duplicated(
+    subset=["DATA"]
+).sum()
+
+datas_esperadas = pd.date_range(
+    start="2026-10-01",
+    end="2026-10-31",
+    freq="D"
+)
+
+datas_faltantes = datas_esperadas.difference(
+    usina_grafico["DATA"]
+)
+
+print("\n--- VERIFICAÇÃO DA BASE DIÁRIA ---")
+
+print("Quantidade de registros:", len(usina_grafico))
+print("Datas duplicadas:", duplicatas_diarias)
+print("Datas faltantes:", len(datas_faltantes))
+print("Primeira data:", usina_grafico["DATA"].min())
+print("Última data:", usina_grafico["DATA"].max())
+
+if len(datas_faltantes) > 0:
+    print("Dias sem registros:", datas_faltantes)
+
+if duplicatas_diarias > 0:
+    raise ValueError(
+        "Existem datas duplicadas na base diária."
+    )
+
+
+# Verificação da equivalência entre os três campos de energia.
+# Segundo o dicionário de dados, o SCADA repete o mesmo
+# valor de energia diária nessas três colunas.
+
+print("\n--- EQUIVALÊNCIA DAS COLUNAS DE ENERGIA ---")
+
+print(
+    "DAILYYIELDOFPLANT e DAILYVIELDBYINVERTER:",
+    usina_grafico["DAILYYIELDOFPLANT"].equals(
+        usina_grafico["DAILYVIELDBYINVERTER"]
+    )
+)
+
+print(
+    "DAILYYIELDOFPLANT e DAILYLOADCONSUMPTION:",
+    usina_grafico["DAILYYIELDOFPLANT"].equals(
+        usina_grafico["DAILYLOADCONSUMPTION"]
+    )
+)
+
+
+# Conversão da energia diária de Wh para MWh.
+# DAILYYIELDOFPLANT representa a energia gerada pela usina
+# no dia, conforme o dicionário de dados do projeto.
+# A utilização de MWh facilita a interpretação dos valores.
+
+usina_grafico["energia_mwh"] = (
+    usina_grafico["DAILYYIELDOFPLANT"] / 1_000_000
+)
+
+
+# Estatísticas descritivas da energia diária.
+
+print("\n--- ESTATÍSTICAS DA ENERGIA DIÁRIA ---")
+
+print(
+    usina_grafico["energia_mwh"].describe()
+)
+
+
+# Verificação de valores ausentes, negativos e zerados.
+# Esses registros serão investigados na fase de limpeza,
+# caso sejam identificados.
+
+print("\n--- VERIFICAÇÃO DAS LEITURAS DE ENERGIA ---")
+
+print(
+    "Leituras ausentes:",
+    usina_grafico["energia_mwh"].isna().sum()
+)
+
+print(
+    "Leituras negativas:",
+    (usina_grafico["energia_mwh"] < 0).sum()
+)
+
+print(
+    "Leituras zeradas:",
+    (usina_grafico["energia_mwh"] == 0).sum()
+)
+
+
+# Cálculo da energia total registrada e da média diária.
+
+energia_total = usina_grafico["energia_mwh"].sum(
+    min_count=1
+)
+
+energia_media = usina_grafico["energia_mwh"].mean()
+
+print("\n--- PRODUÇÃO DE ENERGIA ---")
+
+print(
+    f"Energia total registrada: {energia_total:.2f} MWh"
+)
+
+print(
+    f"Energia média diária: {energia_media:.2f} MWh"
+)
+
+
+# Identificação dos dias de maior e menor produção.
+
+dia_maior_energia = usina_grafico.loc[
+    usina_grafico["energia_mwh"].idxmax()
+]
+
+dia_menor_energia = usina_grafico.loc[
+    usina_grafico["energia_mwh"].idxmin()
+]
+
+print("\n--- DIA DE MAIOR PRODUÇÃO ---")
+
+print(
+    dia_maior_energia[["DATA", "energia_mwh"]]
+)
+
+print("\n--- DIA DE MENOR PRODUÇÃO ---")
+
+print(
+    dia_menor_energia[["DATA", "energia_mwh"]]
+)
+
+
+# Comparação da energia produzida nos dias de maior
+# e menor irradiação selecionados nos gráficos 2 e 3.
+
+print("\n--- ENERGIA NOS DIAS SELECIONADOS ---")
+
+print(
+    usina_grafico[
+        usina_grafico["DATA"].dt.date.isin(
+            [dia_alta, dia_baixa]
+        )
+    ][["DATA", "energia_mwh"]].to_string(index=False)
+)
+
+
+# Construção da série temporal de energia diária.
+
+fig, ax = plt.subplots(figsize=(15, 6))
+
+ax.plot(
+    usina_grafico["DATA"],
+    usina_grafico["energia_mwh"],
+    color="tab:blue",
+    marker="o",
+    markersize=5,
+    linewidth=2,
+    label="Energia diária"
+)
+
+
+# Linha de referência da média diária de produção.
+
+ax.axhline(
+    y=energia_media,
+    color="gray",
+    linestyle="--",
+    linewidth=1.5,
+    label=f"Média diária ({energia_media:.2f} MWh)"
+)
+
+
+# Destaque do dia de maior produção.
+
+ax.scatter(
+    dia_maior_energia["DATA"],
+    dia_maior_energia["energia_mwh"],
+    color="green",
+    s=100,
+    zorder=5,
+    label="Maior produção"
+)
+
+
+# Destaque do dia de menor produção.
+
+ax.scatter(
+    dia_menor_energia["DATA"],
+    dia_menor_energia["energia_mwh"],
+    color="red",
+    s=100,
+    zorder=5,
+    label="Menor produção"
+)
+
+
+# Configuração dos títulos e eixos.
+
+ax.set_title(
+    "Produção diária de energia da usina - Outubro/2026"
+)
+
+ax.set_xlabel("Data")
+ax.set_ylabel("Energia produzida (MWh)")
+
+
+# Formatação das datas no eixo horizontal.
+# Exibição das marcações a cada dois dias.
+
+ax.xaxis.set_major_locator(
+    mdates.DayLocator(interval=2)
+)
+
+ax.xaxis.set_major_formatter(
+    mdates.DateFormatter("%d/%m")
+)
+
+ax.tick_params(axis="x", rotation=45)
+
+ax.grid(alpha=0.3)
+ax.legend(loc="best")
+
+fig.tight_layout()
+
+
+# Salvamento do gráfico.
+
+fig.savefig(
+    FIGURES_DIR / "05_serie_temporal_energia_diaria.png",
+    dpi=300,
+    bbox_inches="tight"
+)
+
+plt.show()
+plt.close(fig)
+
+
+# Exportação dos dados utilizados na visualização.
+# Permite consultar os resultados sem executar novamente
+# todo o script de análise exploratória.
+
+usina_grafico[["DATA", "energia_mwh"]].to_csv(
+    TABLES_DIR / "05_dados_energia_diaria.csv",
+    index=False
+)
