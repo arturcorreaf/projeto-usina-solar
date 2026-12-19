@@ -3,6 +3,7 @@ from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+import matplotlib.dates as mdates
 
 # ==================================================
 # FASE 1 - CARGA E ANÁLISE EXPLORATÓRIA (EDA)
@@ -18,6 +19,8 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 RAW_DIR = BASE_DIR / "data" / "raw"
 FIGURES_DIR = BASE_DIR / "outputs" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+TABLES_DIR = BASE_DIR / "outputs" / "tables"
+TABLES_DIR.mkdir(parents=True, exist_ok=True)
 
 # 1.2 - Carregamento dos arquivos CSV
 
@@ -208,11 +211,107 @@ estacao_visual["DATA_ANALISE"] = (
     estacao_visual["DEVICETIME"].dt.date
 )
 
-# Seleção dos dias de maior e menor irradiação.
-# Utilizado o maior valor diário acumulado no plano dos módulos.
+# Verificação da cobertura temporal da estação meteorológica.
+# O esperado são 288 horários por dia, em intervalos de 5 minutos.
+
+datas = pd.date_range(
+    start="2026-10-01",
+    end="2026-10-31",
+    freq="D"
+)
+
+resultados_completude = []
+
+for data in datas:
+
+    dia = data.date()
+
+    registros_dia = estacao_visual[
+        estacao_visual["DATA_ANALISE"] == dia
+    ]
+
+    # Horários esperados para as 24 horas do dia.
+    horarios_esperados = pd.date_range(
+        start=data,
+        periods=288,
+        freq="5min"
+    )
+
+    # Horários realmente encontrados no arquivo.
+    horarios_observados = pd.DatetimeIndex(
+        registros_dia["DEVICETIME"].dropna().unique()
+    )
+
+    # Identificação de horários ausentes e inesperados.
+    horarios_faltantes = horarios_esperados.difference(
+        horarios_observados
+    )
+
+    horarios_fora_grade = horarios_observados.difference(
+        horarios_esperados
+    )
+
+    resultados_completude.append({
+        "data": dia,
+        "linhas_recebidas": len(registros_dia),
+        "horarios_unicos": len(horarios_observados),
+        "horarios_esperados": len(horarios_esperados),
+        "horarios_faltantes": len(horarios_faltantes),
+        "registros_excedentes": (
+            len(registros_dia) - len(horarios_observados)
+        ),
+        "horarios_fora_grade": len(horarios_fora_grade),
+        "duplicatas_exatas": registros_dia.duplicated().sum()
+    })
+
+df_completude = pd.DataFrame(resultados_completude)
+
+# Verificação dos resultados.
+print("\n--- VERIFICAÇÃO DA COMPLETUDE DA ESTAÇÃO ---")
+
+print(df_completude.to_string(index=False))
+
+print("\n--- RESUMO DA COBERTURA TEMPORAL ---")
+
+print(
+    "Dias sem horários ausentes:",
+    (df_completude["horarios_faltantes"] == 0).sum()
+)
+
+print(
+    "Total de horários ausentes:",
+    df_completude["horarios_faltantes"].sum()
+)
+
+print(
+    "Total de registros excedentes:",
+    df_completude["registros_excedentes"].sum()
+)
+
+# Salvamento dos resultados para documentação.
+df_completude.to_csv(
+    TABLES_DIR / "01_completude_estacao_eda.csv",
+    index=False
+)
+
+# Seleção dos dias com cobertura temporal completa.
+# Consideramos completos apenas os dias com os 288 horários
+# esperados e sem registros fora da grade de 5 minutos.
+
+dias_completos = df_completude.loc[
+    (df_completude["horarios_faltantes"] == 0) &
+    (df_completude["horarios_fora_grade"] == 0),
+    "data"
+]
+
+# Selecionamos apenas os dias completos para comparar
+# a irradiação diária sem a influência de falhas de coleta.
 
 resumo_dias = (
-    estacao_visual.groupby("DATA_ANALISE")
+    estacao_visual[
+        estacao_visual["DATA_ANALISE"].isin(dias_completos)
+    ]
+    .groupby("DATA_ANALISE")
     .agg(
         irradiacao_diaria=("SLOPEDAILYIRRADIATION", "max"),
         horarios_unicos=("DEVICETIME", "nunique")
@@ -225,11 +324,14 @@ dia_baixa = resumo_dias.index[-1]
 
 dias_selecionados = [dia_alta, dia_baixa]
 
-print("\n--- CINCO DIAS COM MAIOR IRRADIAÇÃO ---")
+print("\n--- CINCO DIAS COMPLETOS COM MAIOR IRRADIAÇÃO ---")
 print(resumo_dias.head(5))
 
-print("\n--- CINCO DIAS COM MENOR IRRADIAÇÃO ---")
+print("\n--- CINCO DIAS COMPLETOS COM MENOR IRRADIAÇÃO ---")
 print(resumo_dias.tail(5))
+
+print("\nDia selecionado de maior irradiação:", dia_alta)
+print("Dia selecionado de menor irradiação:", dia_baixa)
 
 # Diagnóstico de duplicidades nos dias selecionados.
 # Não foram removidos os dados das tabelas originais nesta etapa.
@@ -478,13 +580,338 @@ ax1.legend(
     loc="upper left"
 )
 
-fig.autofmt_xdate()
+# Formatação dos horários no eixo X
+ax1.xaxis.set_major_locator(mdates.HourLocator(interval=2))
+ax1.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
+ax1.tick_params(axis="x", rotation=0)
+
+# Padronização das escalas dos eixos Y
+ax1.set_ylim(0, 3000)
+ax2.set_ylim(0, 2500)
+
+# Padronização dos intervalos das marcações
+ax1.set_yticks(range(0, 3001, 500))
+ax2.set_yticks(range(0, 2501, 500))
+
 fig.tight_layout()
 
+nome_arquivo = (
+    f"02_irradiancia_potencia_{dia_alta.strftime('%d-%m-%Y')}.png"
+)
+
 plt.savefig(
-    FIGURES_DIR / "02_irradiancia_potencia_25-10-2026.png",
+    FIGURES_DIR / nome_arquivo,
     dpi=300,
     bbox_inches="tight"
 )
 
 plt.show()
+
+
+# --------------------------------------------------
+# 1.6.4 - Gráfico 3: Irradiância x Potência
+# Dia de menor irradiação
+# --------------------------------------------------
+
+# Seleção dos registros do dia de menor irradiação.
+# Utilizadas cópias para preservar as tabelas originais.
+
+estacao_dia_baixa = estacao_visual[
+    estacao_visual["DATA_ANALISE"] == dia_baixa
+][["DEVICETIME", "SLOPETRANSIENTIRRADIATION"]].copy()
+
+inversores_dia_baixa = inversores_visual[
+    inversores_visual["DEVICETIME"].dt.date == dia_baixa
+].copy()
+
+
+# Verificação de duplicidades conflitantes.
+# Registros com o mesmo horário ou identificador podem apresentar
+# valores diferentes; nesse caso, não devemos somá-los automaticamente.
+
+duplicados_estacao = estacao_dia_baixa[
+    estacao_dia_baixa.duplicated(
+        subset=["DEVICETIME"],
+        keep=False
+    )
+]
+
+conflitos_estacao = (
+    duplicados_estacao
+    .groupby("DEVICETIME")
+    .nunique(dropna=False)
+    .gt(1)
+    .any(axis=1)
+)
+
+duplicados_inversores = inversores_dia_baixa[
+    inversores_dia_baixa.duplicated(
+        subset=["PSKEY", "DEVICETIME"],
+        keep=False
+    )
+]
+
+conflitos_inversores = (
+    duplicados_inversores
+    .groupby(["PSKEY", "DEVICETIME"])
+    .nunique(dropna=False)
+    .gt(1)
+    .any(axis=1)
+)
+
+print("\n--- VERIFICAÇÃO DE DUPLICIDADES CONFLITANTES: GRÁFICO 3 ---")
+
+print(
+    "Combinações conflitantes na estação:",
+    conflitos_estacao.sum()
+)
+
+print(
+    "Combinações conflitantes nos inversores:",
+    conflitos_inversores.sum()
+)
+
+# Interrompe a construção do gráfico se houver leituras
+# divergentes para a mesma chave. É necessário investigar
+# esses registros antes de decidir como utilizá-los.
+
+if conflitos_estacao.any() or conflitos_inversores.any():
+    raise ValueError(
+        "Foram encontradas duplicidades conflitantes em 06/10. "
+        "Investigue as leituras antes de construir o gráfico."
+    )
+
+
+# Removido somente duplicidades integralmente idênticas
+# nas cópias temporárias utilizadas na visualização.
+
+duplicatas_estacao_removidas = estacao_dia_baixa.duplicated().sum()
+duplicatas_inversores_removidas = inversores_dia_baixa.duplicated().sum()
+
+estacao_dia_baixa = estacao_dia_baixa.drop_duplicates()
+inversores_dia_baixa = inversores_dia_baixa.drop_duplicates()
+
+print("\n--- DUPLICIDADES EXATAS REMOVIDAS TEMPORARIAMENTE ---")
+print("Estação meteorológica:", duplicatas_estacao_removidas)
+print("Inversores:", duplicatas_inversores_removidas)
+
+
+# Identificação e neutralização temporária do código de erro.
+# O valor 2147483647 não representa uma medição física válida.
+
+erros_no_dia = (
+    inversores_dia_baixa["TOTALACTIVEPOWER"] == codigo_erro
+).sum()
+
+print("\n--- CÓDIGOS DE ERRO NO DIA SELECIONADO ---")
+print("Ocorrências:", erros_no_dia)
+
+inversores_dia_baixa.loc[
+    inversores_dia_baixa["TOTALACTIVEPOWER"] == codigo_erro,
+    "TOTALACTIVEPOWER"
+] = float("nan")
+
+
+# Soma da potência ativa dos inversores por horário.
+# TOTALACTIVEPOWER está em W e será convertido para kW.
+# min_count=1 evita transformar horários totalmente ausentes em zero.
+
+potencia_por_horario_baixa = (
+    inversores_dia_baixa.groupby("DEVICETIME")
+    .agg(
+        potencia_total_w=(
+            "TOTALACTIVEPOWER",
+            lambda valores: valores.sum(min_count=1)
+        ),
+        quantidade_inversores=("PSKEY", "nunique"),
+        potencias_validas=("TOTALACTIVEPOWER", "count")
+    )
+    .reset_index()
+)
+
+potencia_por_horario_baixa["potencia_total_kw"] = (
+    potencia_por_horario_baixa["potencia_total_w"] / 1000
+)
+
+
+# Auditoria da integração temporal.
+# O outer permite identificar horários presentes somente
+# na estação, somente nos inversores ou em ambas as tabelas.
+
+df_auditoria_baixa = pd.merge(
+    estacao_dia_baixa,
+    potencia_por_horario_baixa,
+    on="DEVICETIME",
+    how="outer",
+    indicator=True,
+    validate="one_to_one"
+)
+
+contagem_integracao = (
+    df_auditoria_baixa["_merge"]
+    .value_counts()
+)
+
+print("\n--- AUDITORIA DA INTEGRAÇÃO: GRÁFICO 3 ---")
+
+print(
+    "Horários presentes nas duas tabelas:",
+    contagem_integracao.get("both", 0)
+)
+
+print(
+    "Horários somente na estação:",
+    contagem_integracao.get("left_only", 0)
+)
+
+print(
+    "Horários somente nos inversores:",
+    contagem_integracao.get("right_only", 0)
+)
+
+
+# Para o gráfico, utilizamos somente os horários
+# que possuem correspondência entre as duas tabelas.
+
+df_grafico_baixa = (
+    df_auditoria_baixa[
+        df_auditoria_baixa["_merge"] == "both"
+    ]
+    .drop(columns="_merge")
+    .sort_values("DEVICETIME")
+    .copy()
+)
+
+
+# Verificação dos registros utilizados no gráfico.
+
+print("\n--- VERIFICAÇÃO DO GRÁFICO 3 ---")
+
+print("Dia analisado:", dia_baixa)
+
+print("Registros integrados:", len(df_grafico_baixa))
+
+print(
+    "Inversores registrados por horário:",
+    df_grafico_baixa["quantidade_inversores"].min(),
+    "a",
+    df_grafico_baixa["quantidade_inversores"].max()
+)
+
+print(
+    "Potências válidas por horário:",
+    df_grafico_baixa["potencias_validas"].min(),
+    "a",
+    df_grafico_baixa["potencias_validas"].max()
+)
+
+print("\nResumo estatístico da potência total:")
+print(df_grafico_baixa["potencia_total_kw"].describe())
+
+
+# Identificação do horário de maior geração.
+
+indice_pico_baixa = (
+    df_grafico_baixa["potencia_total_kw"].idxmax()
+)
+
+pico_baixa = df_grafico_baixa.loc[indice_pico_baixa]
+
+print("\n--- PICO DE GERAÇÃO ---")
+
+print(
+    pico_baixa[
+        [
+            "DEVICETIME",
+            "SLOPETRANSIENTIRRADIATION",
+            "potencia_total_kw"
+        ]
+    ]
+)
+
+
+# Construção do gráfico com dois eixos verticais.
+# Cada eixo representa uma grandeza e unidade diferente.
+
+fig, ax1 = plt.subplots(figsize=(13, 6))
+
+linha_irradiancia, = ax1.plot(
+    df_grafico_baixa["DEVICETIME"],
+    df_grafico_baixa["SLOPETRANSIENTIRRADIATION"],
+    label="Irradiância (W/m²)",
+    color="tab:blue",
+    linewidth=2
+)
+
+ax1.set_xlabel("Horário")
+ax1.set_ylabel("Irradiância (W/m²)")
+
+ax1.set_title(
+    f"Irradiância e Potência Ativa - "
+    f"{dia_baixa.strftime('%d/%m/%Y')}"
+)
+
+ax1.grid(alpha=0.3)
+
+# Configuração dos horários no eixo horizontal.
+
+ax1.xaxis.set_major_locator(
+    mdates.HourLocator(interval=2)
+)
+
+ax1.xaxis.set_major_formatter(
+    mdates.DateFormatter("%H:%M")
+)
+
+ax2 = ax1.twinx()
+
+linha_potencia, = ax2.plot(
+    df_grafico_baixa["DEVICETIME"],
+    df_grafico_baixa["potencia_total_kw"],
+    label="Potência ativa total (kW)",
+    color="tab:orange",
+    linewidth=2
+)
+
+ax2.set_ylabel("Potência ativa (kW)")
+
+# Legenda conjunta dos dois eixos.
+
+ax1.legend(
+    handles=[linha_irradiancia, linha_potencia],
+    loc="upper left"
+)
+
+# Padronização das escalas dos eixos Y
+ax1.set_ylim(0, 3000)
+ax2.set_ylim(0, 2500)
+
+# Padronização dos intervalos das marcações
+ax1.set_yticks(range(0, 3001, 500))
+ax2.set_yticks(range(0, 2501, 500))
+fig.tight_layout()
+
+# Nome do arquivo gerado dinamicamente conforme o dia analisado.
+
+nome_arquivo = (
+    f"03_irradiancia_potencia_"
+    f"{dia_baixa.strftime('%d-%m-%Y')}.png"
+)
+
+plt.savefig(
+    FIGURES_DIR / nome_arquivo,
+    dpi=300,
+    bbox_inches="tight"
+)
+
+plt.show()
+plt.close(fig)
+
+
+# Exportação dos dados utilizados na visualização.
+# Isso facilita a consulta e a documentação dos resultados.
+
+df_grafico_baixa.to_csv(
+    TABLES_DIR / "03_dados_grafico_irradiancia_potencia.csv",
+    index=False
+)
