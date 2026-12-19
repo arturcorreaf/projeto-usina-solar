@@ -143,35 +143,43 @@ Para estimar o impacto financeiro das perdas e avaliar os modelos, serão utiliz
 
 A escolha do modelo final considerará não apenas suas métricas estatísticas, mas também o impacto financeiro e operacional dos erros de classificação.
 
-## Como Executar
+## Como executar o projeto
 
 ### 1. Clonar o repositório
 
 ```bash
-git clone https://github.com/arturcorreaf/projeto-usina-solar-ml.git
+git clone https://github.com/arturcorreaf/projeto-usina-solar.git
+cd projeto-usina-solar
 ```
 
-### 2. Acessar a pasta do projeto
-
-```bash
-cd projeto-usina-solar-ml
-```
-
-### 3. Instalar as dependências
+### 2. Instalar as dependências
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 4. Adicionar os dados
+### 3. Obter as bases de dados
 
-Adicione os três arquivos CSV na pasta `data/raw/`.
+Realize o download dos arquivos disponibilizados na seção
+de bases de dados e coloque os três arquivos CSV no
+diretório `data/raw/`.
 
-### 5. Executar o projeto
+### 4. Executar as etapas do projeto
 
-Os scripts Python estão organizados por fase dentro da pasta `src/`.
+Os comandos devem ser executados a partir da raiz do repositório.
 
-Após a implementação, cada fase poderá ser executada individualmente, seguindo a sequência definida no projeto.
+| Fase | Comando |
+|---|---|
+| Fase 1 - Análise Exploratória | `python src/fase_01_eda.py` |
+
+Os resultados são exportados automaticamente para os
+diretórios `outputs/figures/` e `outputs/tables/`.
+
+Para executar a análise sem abrir as janelas dos gráficos,
+altere `EXIBIR_FIGURAS` para `False` no arquivo `src/config.py`.
+
+As instruções serão atualizadas conforme a implementação
+das próximas fases.
 
 ## Versionamento
 
