@@ -23,13 +23,16 @@ from config import (
     FIGURE_DPI,
 )
 
-# ==================================================
-# FASE 1 - CARGA E ANÁLISE EXPLORATÓRIA (EDA)
-# ==================================================
-# Objetivo:
+# %% [markdown]
+# # Fase 1 - Carga e Análise Exploratória (EDA)
+#
+# ## Objetivo
+#
 # Explorar as três bases de dados da usina solar,
 # identificando suas características, inconsistências
 # e possíveis problemas que orientarão a preparação.
+
+# %%
 
 # Registro do início da execução da análise exploratória.
 inicio_execucao = perf_counter()
@@ -191,7 +194,7 @@ for nome, df in tabelas.items():
 
     estatisticas = df.describe()
 
-    print(estatisticas)
+    print(estatisticas.T.round(4).to_string())
 
     # Transposição para representar cada variável em uma linha.
     resumo = estatisticas.T.reset_index()
@@ -692,7 +695,10 @@ distribuicao = pd.DataFrame({
 
 print("\n--- VERIFICAÇÃO DO GRÁFICO 1 ---")
 
-print("Leituras válidas:", irradiancia_plano.count())
+# A distribuição inclui duplicidades e valores extremos
+# presentes nos dados brutos, exceto as leituras ausentes.
+# A validade física será investigada na Fase 2.
+print("Leituras não nulas:", irradiancia_plano.count())
 
 print(
     "Leituras ausentes:",
@@ -1151,6 +1157,14 @@ def preparar_dados_irradiancia_potencia(
     # Agregação da potência ativa por horário.
     # min_count=1 preserva NaN quando todas as
     # medições de potência estão ausentes.
+    #   
+    # Quando apenas parte dos inversores possui medições
+    # disponíveis, a soma representa uma potência parcial
+    # e pode subestimar a potência total real da usina.
+    #
+    # Nenhuma imputação será realizada nesta fase.
+    # A disponibilidade das medições é registrada
+    # para orientar o tratamento na Fase 2.
 
     potencia_por_horario = (
         inversores_dia.groupby("DEVICETIME")
