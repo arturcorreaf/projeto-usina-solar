@@ -1886,6 +1886,17 @@ estatisticas_inversores.to_csv(
     index_label="PSKEY"
 )
 
+# A comparação utiliza a potência ativa absoluta dos inversores
+# com finalidade exploratória.
+#
+# Diferenças nas distribuições podem estar associadas à
+# capacidade instalada dos módulos, às condições ambientais
+# ou a problemas operacionais.
+#
+# A confirmação de baixa performance será realizada nas
+# fases posteriores por meio do Performance Ratio (PR),
+# que normaliza a geração pela potência instalada e irradiância.
+
 # Construção do boxplot de potência por inversor.
 
 fig, ax = plt.subplots(figsize=(16, 8))
