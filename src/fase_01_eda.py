@@ -1577,7 +1577,7 @@ for dados, dia in [
     print("Registros fora do limite de horário:", fora_horario)
     print("Registros fora do limite de irradiância:", fora_irradiancia)
     print("Registros fora do limite de potência:", fora_potencia)
-    
+
 # Criação da figura com dois gráficos lado a lado
 fig, (ax_alta, ax_baixa) = plt.subplots(
     1, 2, figsize=(20, 7), sharey=True
@@ -1614,7 +1614,12 @@ for ax1, dados, dia, titulo in graficos:
 
     ax2.set_ylabel("Potência ativa (kW)")
 
-    # Padronização dos eixos Y
+    # Padronização das escalas dos eixos verticais.
+    # A utilização de limites iguais permite uma comparação
+    # direta entre os dias de maior e menor irradiação.
+    # A verificação anterior confirmou que nenhuma leitura
+    # integrada ultrapassa os limites estabelecidos.
+
     ax1.set_ylim(0, 3000)
     ax2.set_ylim(0, POTENCIA_NOMINAL_USINA_KW)
 
@@ -1741,6 +1746,79 @@ inversores_boxplot.loc[
 
 inversores_boxplot["potencia_kw"] = (
     inversores_boxplot["TOTALACTIVEPOWER"] / 1000
+)
+
+# Verificação da cobertura temporal e das leituras de potência.
+# A comparação entre inversores deve considerar possíveis
+# diferenças na disponibilidade dos registros.
+#
+# Utilizamos os horários observados no conjunto dos inversores
+# como referência, evitando considerar automaticamente a
+# ausência de registros noturnos como falha de coleta.
+
+total_horarios_inversores = (
+    inversores_boxplot["DEVICETIME"].nunique()
+)
+
+diagnostico_inversores = (
+    inversores_boxplot
+    .groupby("PSKEY")
+    .agg(
+        horarios_registrados=("DEVICETIME", "nunique"),
+        potencias_disponiveis=("potencia_kw", "count"),
+        potencias_ausentes=(
+            "potencia_kw",
+            lambda valores: valores.isna().sum()
+        ),
+        potencias_zeradas=(
+            "potencia_kw",
+            lambda valores: (valores == 0).sum()
+        ),
+        potencias_negativas=(
+            "potencia_kw",
+            lambda valores: (valores < 0).sum()
+        ),
+        potencias_acima_nominal=(
+            "potencia_kw",
+            lambda valores: (
+                valores > POTENCIA_NOMINAL_INVERSOR_KW
+            ).sum()
+        )
+    )
+)
+
+diagnostico_inversores["horarios_sem_registro"] = (
+    total_horarios_inversores -
+    diagnostico_inversores["horarios_registrados"]
+)
+
+diagnostico_inversores["disponibilidade_percentual"] = (
+    diagnostico_inversores["potencias_disponiveis"]
+    / total_horarios_inversores * 100
+).round(2)
+
+# Apresentação dos resultados.
+
+print("\n--- VERIFICAÇÃO DO GRÁFICO 4 ---")
+
+print(
+    "Total de horários distintos observados:",
+    total_horarios_inversores
+)
+
+print(
+    "Quantidade de inversores encontrados:",
+    len(diagnostico_inversores)
+)
+
+print("\n--- COBERTURA E QUALIDADE POR INVERSOR ---")
+
+print(diagnostico_inversores.to_string())
+
+# Exportação do diagnóstico para documentação dos resultados.
+
+diagnostico_inversores.to_csv(
+    TABLES_DIR / "04_diagnostico_potencia_inversores.csv"
 )
 
 # Estatísticas descritivas da potência por inversor.
