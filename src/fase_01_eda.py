@@ -606,7 +606,7 @@ plt.savefig(
 )
 
 plt.show()
-
+plt.close(fig)
 
 # --------------------------------------------------
 # 1.6.4 - Gráfico 3: Irradiância x Potência
@@ -915,3 +915,106 @@ df_grafico_baixa.to_csv(
     TABLES_DIR / "03_dados_grafico_irradiancia_potencia.csv",
     index=False
 )
+
+# ============================================================
+# 1.6.5 - Gráfico complementar: Comparativo de irradiância
+#         e potência ativa entre os dias selecionados
+# ============================================================
+
+# Criação da figura com dois gráficos lado a lado
+fig, (ax_alta, ax_baixa) = plt.subplots(
+    1, 2, figsize=(20, 7), sharey=True
+)
+
+# Organização dos dados de cada gráfico
+graficos = [
+    (ax_alta, df_grafico, dia_alta, "Dia de maior irradiação"),
+    (ax_baixa, df_grafico_baixa, dia_baixa, "Dia de menor irradiação")
+]
+
+# Construção dos dois gráficos
+for ax1, dados, dia, titulo in graficos:
+
+    # Eixo esquerdo: irradiância
+    linha1, = ax1.plot(
+        dados["DEVICETIME"],
+        dados["SLOPETRANSIENTIRRADIATION"],
+        color="tab:blue",
+        label="Irradiância (W/m²)"
+    )
+
+    ax1.set_ylabel("Irradiância (W/m²)")
+
+    # Eixo direito: potência ativa
+    ax2 = ax1.twinx()
+
+    linha2, = ax2.plot(
+        dados["DEVICETIME"],
+        dados["potencia_total_kw"],
+        color="tab:orange",
+        label="Potência ativa total (kW)"
+    )
+
+    ax2.set_ylabel("Potência ativa (kW)")
+
+     # Padronização dos eixos Y
+    ax1.set_ylim(0, 3000)
+    ax2.set_ylim(0, 2500)
+
+    ax1.set_yticks(range(0, 3001, 500))
+    ax2.set_yticks(range(0, 2501, 500))
+
+    # Padronização do intervalo de horários
+    ax1.set_xlim(
+        pd.Timestamp(dia) + pd.Timedelta(hours=6),
+        pd.Timestamp(dia) + pd.Timedelta(hours=20)
+    )
+
+    # Formatação dos horários
+    ax1.xaxis.set_major_locator(
+        mdates.HourLocator(byhour=range(6, 21, 2))
+    )
+
+    ax1.xaxis.set_major_formatter(
+        mdates.DateFormatter("%H:%M")
+    )
+
+    ax1.tick_params(axis="x", rotation=0)
+
+    # Título e identificação dos eixos
+    ax1.set_title(
+        f"{titulo}\n{dia.strftime('%d/%m/%Y')}"
+    )
+
+    ax1.set_xlabel("Horário")
+    ax1.grid(True, alpha=0.3)
+    ax2.grid(False)
+
+# Título geral da figura
+fig.suptitle(
+    "Comparação da irradiância e potência ativa da usina",
+    fontsize=16,
+    fontweight="bold"
+)
+
+# Legenda única para os dois gráficos
+fig.legend(
+    handles=[linha1, linha2],
+    loc="lower center",
+    ncol=2,
+    bbox_to_anchor=(0.5, 0.02)
+)
+
+# Ajuste do espaçamento
+fig.tight_layout(rect=[0, 0.08, 1, 0.92])
+
+# Salvamento do gráfico comparativo
+fig.savefig(
+    FIGURES_DIR / "03_comparativo_irradiancia_potencia.png",
+    dpi=300,
+    bbox_inches="tight"
+)
+
+
+plt.show()
+plt.close(fig)
