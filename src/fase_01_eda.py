@@ -1018,3 +1018,145 @@ fig.savefig(
 
 plt.show()
 plt.close(fig)
+
+# --------------------------------------------------
+# 1.6.6 - Gráfico 4: Boxplot da potência por inversor
+# --------------------------------------------------
+
+# Cópia dos registros de todo o mês para preservar
+# os dados originais.
+
+inversores_boxplot = inversores_visual.copy()
+
+# Verificação de duplicidades conflitantes em todo o mês.
+
+duplicados_boxplot = inversores_boxplot[
+    inversores_boxplot.duplicated(
+        subset=["PSKEY", "DEVICETIME"],
+        keep=False
+    )
+]
+
+conflitos_boxplot = (
+    duplicados_boxplot
+    .groupby(["PSKEY", "DEVICETIME"])
+    .nunique(dropna=False)
+    .gt(1)
+    .any(axis=1)
+)
+
+print("\n--- DUPLICIDADES CONFLITANTES: GRÁFICO 4 ---")
+print("Combinações conflitantes:", conflitos_boxplot.sum())
+
+# Interrompe a construção caso existam registros divergentes.
+
+if conflitos_boxplot.any():
+    raise ValueError(
+        "Existem duplicidades conflitantes na base de inversores."
+    )
+
+# Remoção temporária de duplicidades exatas.
+
+duplicatas_boxplot = inversores_boxplot.duplicated().sum()
+
+inversores_boxplot = inversores_boxplot.drop_duplicates()
+
+print("\n--- DUPLICIDADES EXATAS ---")
+print("Registros removidos:", duplicatas_boxplot)
+
+# Neutralização temporária do código de erro.
+
+erros_boxplot = (
+    inversores_boxplot["TOTALACTIVEPOWER"] == codigo_erro
+).sum()
+
+print("\n--- CÓDIGOS DE ERRO ---")
+print("Ocorrências:", erros_boxplot)
+
+inversores_boxplot.loc[
+    inversores_boxplot["TOTALACTIVEPOWER"] == codigo_erro,
+    "TOTALACTIVEPOWER"
+] = float("nan")
+
+# Conversão da potência de W para kW.
+
+inversores_boxplot["potencia_kw"] = (
+    inversores_boxplot["TOTALACTIVEPOWER"] / 1000
+)
+
+# Estatísticas descritivas da potência por inversor.
+
+estatisticas_inversores = (
+    inversores_boxplot
+    .groupby("PSKEY")["potencia_kw"]
+    .describe()
+)
+
+print("\n--- ESTATÍSTICAS DE POTÊNCIA POR INVERSOR ---")
+
+print(
+    estatisticas_inversores.round(2).to_string()
+)
+
+print("\nQuantidade de inversores:")
+print(inversores_boxplot["PSKEY"].nunique())
+
+# Exportação das estatísticas para consulta posterior.
+
+estatisticas_inversores.to_csv(
+    TABLES_DIR / "04_estatisticas_potencia_inversores.csv"
+)
+
+# Construção do boxplot de potência por inversor.
+
+fig, ax = plt.subplots(figsize=(16, 8))
+
+sns.boxplot(
+    data=inversores_boxplot,
+    x="PSKEY",
+    y="potencia_kw",
+    order=sorted(
+    inversores_boxplot["PSKEY"].unique(),
+    key=lambda chave: tuple(map(int, chave.split("_")))
+),
+    color="steelblue",
+    showfliers=True,
+    ax=ax
+)
+
+# Linha de referência da potência nominal dos inversores.
+
+ax.axhline(
+    y=125,
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label="Potência nominal (125 kW)"
+)
+
+# Configuração dos títulos e eixos.
+
+ax.set_title(
+    "Distribuição da potência ativa por inversor - Outubro/2026"
+)
+
+ax.set_xlabel("Identificador do inversor")
+ax.set_ylabel("Potência ativa (kW)")
+
+ax.tick_params(axis="x", rotation=45)
+
+ax.grid(axis="y", alpha=0.3)
+ax.legend(loc="upper right")
+
+fig.tight_layout()
+
+# Salvamento do gráfico.
+
+fig.savefig(
+    FIGURES_DIR / "04_boxplot_potencia_inversores.png",
+    dpi=300,
+    bbox_inches="tight"
+)
+
+plt.show()
+plt.close(fig)
