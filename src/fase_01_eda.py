@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import matplotlib.dates as mdates
@@ -14,7 +15,8 @@ from config import (
     POTENCIA_NOMINAL_USINA_KW,
     INTERVALO_MINUTOS,
     REGISTROS_DIARIOS_ESPERADOS,
-    CODIGO_ERRO
+    CODIGO_ERRO,
+    TEMPERATURA_INVALIDA
 )
 
 # ==================================================
@@ -203,6 +205,308 @@ df_estatisticas = pd.concat(
 
 df_estatisticas.to_csv(
     TABLES_DIR / "eda_sumario_estatistico_bruto.csv",
+    index=False
+)
+
+# ==================================================
+# 1.5.1 - INVESTIGAÇÃO DE CÓDIGOS DE ERRO
+# ==================================================
+
+# Verificação do código de erro conhecido em todas
+# as colunas numéricas das três bases de dados.
+# Nenhum registro será alterado nesta etapa.
+
+resultados_erros = []
+
+for nome, df in tabelas.items():
+
+    print(f"\n--- CÓDIGOS DE ERRO: {nome} ---")
+
+    # Seleção exclusiva das colunas numéricas.
+    numericas = df.select_dtypes(include="number")
+
+    # Contagem das ocorrências por coluna.
+    ocorrencias = (numericas == CODIGO_ERRO).sum()
+
+    # Seleção das colunas que apresentam o código.
+    ocorrencias = ocorrencias[ocorrencias > 0]
+
+    if ocorrencias.empty:
+        print("Nenhuma ocorrência encontrada.")
+
+    else:
+        print(ocorrencias)
+
+    # Armazenamento dos resultados.
+    for coluna, quantidade in ocorrencias.items():
+
+        resultados_erros.append({
+            "Base": nome,
+            "Coluna": coluna,
+            "Codigo de erro": CODIGO_ERRO,
+            "Quantidade": quantidade,
+            "Percentual (%)": round(
+                quantidade / len(df) * 100, 4
+            )
+        })
+
+# Consolidação dos resultados.
+
+df_codigos_erro = pd.DataFrame(
+    resultados_erros,
+    columns=[
+        "Base",
+        "Coluna",
+        "Codigo de erro",
+        "Quantidade",
+        "Percentual (%)"
+    ]
+)
+
+print("\n--- RESUMO DOS CÓDIGOS DE ERRO ---")
+print(df_codigos_erro.to_string(index=False))
+
+# Exportação dos resultados.
+
+df_codigos_erro.to_csv(
+    TABLES_DIR / "eda_codigos_erro.csv",
+    index=False
+)
+
+# ==================================================
+# 1.5.2 - INVESTIGAÇÃO DE TEMPERATURAS ANÔMALAS
+# ==================================================
+
+# O valor 3276.7 pode representar um código sentinela
+# de 16 bits (32767) convertido para uma escala decimal.
+# Essa hipótese ainda precisa ser investigada.
+
+variaveis_temperatura = [
+    ("Inversores", df_inversores, "INTERNALAIRTEMPERATURE"),
+    ("Estação Meteorológica", df_estacao, "AMBIENTTEMPERATURE"),
+    ("Estação Meteorológica", df_estacao, "TEMPPVMODULE")
+]
+
+resultados_temperatura = []
+
+for nome, df, coluna in variaveis_temperatura:
+
+    print(f"\n--- INVESTIGAÇÃO DE TEMPERATURA: {nome} ---")
+    print("Variável:", coluna)
+
+    # Identificação das ocorrências do valor suspeito.
+    registros = df[df[coluna] == TEMPERATURA_INVALIDA]
+
+    print("Ocorrências:", len(registros))
+
+    print("\nEstatísticas originais:")
+    print(df[coluna].describe())
+
+    # Exibição dos registros suspeitos.
+    print("\nRegistros suspeitos:")
+    print(
+        registros[
+            ["PSKEY", "DEVICETIME", coluna]
+        ].to_string(index=False)
+    )
+
+    # Estatísticas sem o valor suspeito.
+    # A base original permanece inalterada.
+    temperatura_valida = df[coluna].mask(
+        df[coluna] == TEMPERATURA_INVALIDA
+    )
+
+    print("\nEstatísticas sem o valor suspeito:")
+    print(temperatura_valida.describe())
+
+    # Armazenamento dos resultados para comparação.
+    resultados_temperatura.append({
+        "Base": nome,
+        "Coluna": coluna,
+        "Ocorrencias": len(registros),
+        "Media original": df[coluna].mean(),
+        "Media sem valor suspeito": temperatura_valida.mean(),
+        "Desvio padrao original": df[coluna].std(),
+        "Desvio padrao sem valor suspeito": temperatura_valida.std(),
+        "Maximo original": df[coluna].max(),
+        "Maximo sem valor suspeito": temperatura_valida.max()
+    })
+
+df_temperaturas = pd.DataFrame(resultados_temperatura)
+
+print("\n--- RESUMO DA INVESTIGAÇÃO DE TEMPERATURAS ---")
+print(df_temperaturas.round(4).to_string(index=False))
+
+df_temperaturas.to_csv(
+    TABLES_DIR / "eda_temperaturas_anomalas.csv",
+    index=False
+)
+
+# ==================================================
+# 1.5.3 - IDENTIFICAÇÃO DE COLUNAS VAZIAS E CONSTANTES
+# ==================================================
+
+# Identificação de colunas sem informações ou sem
+# variabilidade para fundamentar as decisões da Fase 2.
+# Nenhuma coluna será removida nesta etapa.
+
+resultados_colunas = []
+
+for nome, df in tabelas.items():
+
+    print(f"\n--- COLUNAS VAZIAS E CONSTANTES: {nome} ---")
+
+    # Quantidade de valores distintos por coluna,
+    # desconsiderando os valores ausentes.
+    valores_unicos = df.nunique(dropna=True)
+
+    # Colunas completamente vazias.
+    colunas_vazias = valores_unicos[
+        valores_unicos == 0
+    ].index.tolist()
+
+    # Colunas com apenas um valor distinto não nulo.
+    colunas_constantes = valores_unicos[
+        valores_unicos == 1
+    ].index.tolist()
+
+    print("\nColunas completamente vazias:")
+    print(colunas_vazias)
+
+    print("Quantidade:", len(colunas_vazias))
+
+    print("\nColunas constantes:")
+    print("Quantidade:", len(colunas_constantes))
+
+    # Registro das colunas completamente vazias.
+    for coluna in colunas_vazias:
+
+        resultados_colunas.append({
+            "Base": nome,
+            "Coluna": coluna,
+            "Classificacao": "Completamente vazia",
+            "Valores unicos": 0,
+            "Valor constante": None,
+            "Quantidade de nulos": df[coluna].isna().sum(),
+            "Percentual de nulos (%)": 100.0
+        })
+
+    # Investigação dos valores das colunas constantes.
+    for coluna in colunas_constantes:
+
+        valor_constante = df[coluna].dropna().iloc[0]
+
+        quantidade_nulos = df[coluna].isna().sum()
+
+        percentual_nulos = (
+            df[coluna].isna().mean() * 100
+        )
+
+        if quantidade_nulos > 0:
+            classificacao = "Constante com nulos"
+        else:
+            classificacao = "Constante sem nulos"
+
+        print(
+            f"{coluna}: {valor_constante} "
+            f"| Nulos: {quantidade_nulos}"
+        )
+
+        resultados_colunas.append({
+            "Base": nome,
+            "Coluna": coluna,
+            "Classificacao": classificacao,
+            "Valores unicos": 1,
+            "Valor constante": valor_constante,
+            "Quantidade de nulos": quantidade_nulos,
+            "Percentual de nulos (%)": round(
+                percentual_nulos, 2
+            )
+        })
+
+# Consolidação dos resultados das três bases.
+
+df_colunas_sem_variabilidade = pd.DataFrame(
+    resultados_colunas
+)
+
+print("\n--- RESUMO DAS COLUNAS VAZIAS E CONSTANTES ---")
+
+print(
+    df_colunas_sem_variabilidade.to_string(index=False)
+)
+
+# Exportação dos resultados para documentação.
+
+df_colunas_sem_variabilidade.to_csv(
+    TABLES_DIR / "eda_colunas_vazias_constantes.csv",
+    index=False
+)
+
+# ==================================================
+# 1.5.4 - SUMÁRIO ESTATÍSTICO COMPLEMENTAR
+# ==================================================
+
+# Neutralização temporária dos valores inválidos
+# identificados durante a análise exploratória.
+# As bases originais permanecem inalteradas.
+
+tabelas_complementares = {
+    nome: df.copy()
+    for nome, df in tabelas.items()
+}
+
+# Neutralização do código de erro de potência.
+
+tabelas_complementares["Inversores"][
+    "TOTALACTIVEPOWER"
+] = tabelas_complementares["Inversores"][
+    "TOTALACTIVEPOWER"
+].replace(CODIGO_ERRO, np.nan)
+
+# Neutralização da temperatura interna inválida.
+
+tabelas_complementares["Inversores"][
+    "INTERNALAIRTEMPERATURE"
+] = tabelas_complementares["Inversores"][
+    "INTERNALAIRTEMPERATURE"
+].replace(TEMPERATURA_INVALIDA, np.nan)
+
+# Neutralização da temperatura ambiente inválida.
+
+tabelas_complementares["Estação Meteorológica"][
+    "AMBIENTTEMPERATURE"
+] = tabelas_complementares["Estação Meteorológica"][
+    "AMBIENTTEMPERATURE"
+].replace(TEMPERATURA_INVALIDA, np.nan)
+
+# Geração das estatísticas complementares.
+
+resultados_complementares = []
+
+for nome, df in tabelas_complementares.items():
+
+    print(f"\n--- ESTATÍSTICAS COMPLEMENTARES: {nome} ---")
+
+    estatisticas = df.describe()
+
+    print(estatisticas.T.round(4).to_string())
+
+    resumo = estatisticas.T.reset_index()
+
+    resumo = resumo.rename(columns={"index": "Coluna"})
+
+    resumo.insert(0, "Base", nome)
+
+    resultados_complementares.append(resumo)
+
+df_estatisticas_complementares = pd.concat(
+    resultados_complementares,
+    ignore_index=True
+)
+
+df_estatisticas_complementares.to_csv(
+    TABLES_DIR / "eda_sumario_estatistico_complementar.csv",
     index=False
 )
 

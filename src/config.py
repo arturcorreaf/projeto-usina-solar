@@ -29,5 +29,9 @@ POTENCIA_NOMINAL_USINA_KW = (
 INTERVALO_MINUTOS = 5
 REGISTROS_DIARIOS_ESPERADOS = 24 * 60 // INTERVALO_MINUTOS
 
-# Código de erro identificado na telemetria
+# Valores inválidos identificados na telemetria
 CODIGO_ERRO = 2147483647
+
+# Temperatura fisicamente impossível.
+# Provável código sentinela de 16 bits escalonado.
+TEMPERATURA_INVALIDA = 3276.7
