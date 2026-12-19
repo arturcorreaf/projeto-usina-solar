@@ -33,6 +33,24 @@ FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 TABLES_DIR.mkdir(parents=True, exist_ok=True)
 
 # 1.2 - Carregamento dos arquivos CSV
+# A inspeção inicial dos arquivos CSV identificou:
+#
+# - Separador de campos: vírgula.
+# - Separador decimal: ponto.
+# - Campos ausentes representados por espaços.
+# - Registros organizados em ordem cronológica decrescente.
+# - Linha textual adicional no final do arquivo da estação
+#   meteorológica: "8969 row(s) affected".
+#
+# O carregamento utiliza skipinitialspace e na_values
+# para reconhecer corretamente os valores ausentes.
+#
+# Na estação meteorológica, skipfooter=1 e engine="python"
+# permitem desconsiderar a última linha, que não contém
+# dados de medição.
+#
+# A conversão definitiva das datas e a ordenação
+# cronológica serão realizadas na Fase 2.
 
 df_inversores = pd.read_csv(
     RAW_DIR / "inversores_5min_out2026.csv",
@@ -68,6 +86,24 @@ tabelas = {
     "Resumo Diário da Usina": df_usina
 }
 
+# Consolidação das dimensões das três bases.
+
+dimensoes = pd.DataFrame([
+    {
+        "Base": nome,
+        "Linhas": df.shape[0],
+        "Colunas": df.shape[1]
+    }
+    for nome, df in tabelas.items()
+])
+
+# Exportação das dimensões para documentação.
+
+dimensoes.to_csv(
+    TABLES_DIR / "eda_dimensoes_bases.csv",
+    index=False
+)
+
 for nome, df in tabelas.items():
     print(f"\n{'=' * 50}")
     print(nome)
@@ -80,6 +116,8 @@ for nome, df in tabelas.items():
 # ==================================================
 # 1.4 - ANÁLISE DESCRITIVA
 # ==================================================
+
+resultados_descritivos = []
 
 for nome, df in tabelas.items():
 
@@ -101,9 +139,38 @@ for nome, df in tabelas.items():
 
     print(nulos)
 
+    # Consolidação das características de cada coluna.
+    resumo = pd.DataFrame({
+        "Base": nome,
+        "Coluna": df.columns,
+        "Tipo": df.dtypes.astype(str).values,
+        "Quantidade de nulos": df.isnull().sum().values,
+        "Percentual de nulos (%)": (
+            df.isnull().mean() * 100
+        ).round(2).values
+    })
+
+    resultados_descritivos.append(resumo)
+
+# União dos resultados das três bases.
+
+df_descritivo = pd.concat(
+    resultados_descritivos,
+    ignore_index=True
+)
+
+# Exportação da análise descritiva.
+
+df_descritivo.to_csv(
+    TABLES_DIR / "eda_analise_descritiva.csv",
+    index=False
+)
+
 # ==================================================
 # 1.5 - SUMÁRIO ESTATÍSTICO
 # ==================================================
+
+resultados_estatisticos = []
 
 for nome, df in tabelas.items():
 
@@ -111,7 +178,33 @@ for nome, df in tabelas.items():
     print(f"SUMÁRIO ESTATÍSTICO: {nome}")
     print("=" * 60)
 
-    print(df.describe())
+    estatisticas = df.describe()
+
+    print(estatisticas)
+
+    # Transposição para representar cada variável em uma linha.
+    resumo = estatisticas.T.reset_index()
+
+    resumo = resumo.rename(columns={"index": "Coluna"})
+
+    # Identificação da base de origem.
+    resumo.insert(0, "Base", nome)
+
+    resultados_estatisticos.append(resumo)
+
+# Consolidação das estatísticas das três bases.
+
+df_estatisticas = pd.concat(
+    resultados_estatisticos,
+    ignore_index=True
+)
+
+# Exportação das estatísticas dos dados brutos.
+
+df_estatisticas.to_csv(
+    TABLES_DIR / "eda_sumario_estatistico_bruto.csv",
+    index=False
+)
 
 # ==================================================
 # 1.6 - ANÁLISE VISUAL

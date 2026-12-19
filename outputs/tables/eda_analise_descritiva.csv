@@ -1,0 +1,74 @@
+Base,Coluna,Tipo,Quantidade de nulos,Percentual de nulos (%)
+Inversores,PSKEY,str,0,0.0
+Inversores,PSID,int64,0,0.0
+Inversores,TODAYYIELD,float64,0,0.0
+Inversores,TOTALYIELD,float64,0,0.0
+Inversores,TOTALONGRIDRUNNINGTIME,float64,0,0.0
+Inversores,INTERNALAIRTEMPERATURE,float64,1377,1.5
+Inversores,MPPT1VOLTAGE,float64,457,0.5
+Inversores,MPPT1CURRENT,float64,0,0.0
+Inversores,TOTALDCPOWER,float64,0,0.0
+Inversores,ABLINEVOLTAGE,float64,0,0.0
+Inversores,BCLINEVOLTAGE,float64,0,0.0
+Inversores,CALINEVOLTAGE,float64,0,0.0
+Inversores,PHASEACURRENT,float64,0,0.0
+Inversores,PHASEBCURRENT,float64,0,0.0
+Inversores,PHASECCURRENT,float64,0,0.0
+Inversores,TOTALACTIVEPOWER,float64,729,0.8
+Inversores,TOTALREACTVEPOWER,float64,0,0.0
+Inversores,TOTALPOWERFACTOR,float64,0,0.0
+Inversores,GRIDFREQUENCY,float64,0,0.0
+Inversores,TOTALAPPARENTPOWER,float64,0,0.0
+Inversores,DAILYYIELDTHEORETICAL,float64,0,0.0
+Inversores,CURRENTMONTHSYIELD,float64,0,0.0
+Inversores,NEGATIVEVOLTAGETOGROUND,float64,0,0.0
+Inversores,ARRAYINSULATIONRESISTANCE,float64,0,0.0
+Inversores,BUSVOLTAGE,float64,0,0.0
+Inversores,UUID,float64,91626,100.0
+Inversores,DEVICENAME,float64,91626,100.0
+Inversores,DEVFAULTSTATUS,float64,91626,100.0
+Inversores,DEVSTATUS,float64,91626,100.0
+Inversores,COMMUNICATIONDEVSN,float64,91626,100.0
+Inversores,DEVICETIME,str,0,0.0
+Estação Meteorológica,PSKEY,str,0,0.0
+Estação Meteorológica,PSID,int64,0,0.0
+Estação Meteorológica,DAILYHORIZONTALIRRADIATION,float64,0,0.0
+Estação Meteorológica,TOTALHORIZONTALIRRADIATION,float64,8969,100.0
+Estação Meteorológica,TRANSIENTHORIZONTALIRRADIATION,float64,0,0.0
+Estação Meteorológica,SLOPEDAILYIRRADIATION,float64,0,0.0
+Estação Meteorológica,TOTALSLOPEIRRADIATION,float64,8969,100.0
+Estação Meteorológica,SLOPETRANSIENTIRRADIATION,float64,52,0.58
+Estação Meteorológica,AMBIENTTEMPERATURE,float64,0,0.0
+Estação Meteorológica,TEMPPVMODULE,float64,178,1.98
+Estação Meteorológica,WINDSPEEDSCALE,float64,0,0.0
+Estação Meteorológica,WINDSPEED,float64,133,1.48
+Estação Meteorológica,UUID,float64,8969,100.0
+Estação Meteorológica,DEVICENAME,float64,8969,100.0
+Estação Meteorológica,DEVFAULTSTATUS,float64,8969,100.0
+Estação Meteorológica,COMMUNICATIONDEVSN,float64,8969,100.0
+Estação Meteorológica,DEVICETIME,str,0,0.0
+Resumo Diário da Usina,PSKEY,str,0,0.0
+Resumo Diário da Usina,INVERTERACPOWERNORMALIZATION,float64,0,0.0
+Resumo Diário da Usina,INVERTERACPOWER,float64,0,0.0
+Resumo Diário da Usina,INVERTERTOTALVIELD,float64,0,0.0
+Resumo Diário da Usina,DAILYEQUIVALENTHOURSOFINVERTER,float64,0,0.0
+Resumo Diário da Usina,DAILYVIELDBYINVERTER,float64,0,0.0
+Resumo Diário da Usina,INVERTERPR,float64,0,0.0
+Resumo Diário da Usina,PRADIATIONH,float64,0,0.0
+Resumo Diário da Usina,DAILYIRRADIATION,float64,0,0.0
+Resumo Diário da Usina,PLANTAMBIENTTEMPERATURE,float64,0,0.0
+Resumo Diário da Usina,DAILYVIELDTH,float64,0,0.0
+Resumo Diário da Usina,INSTALLEDPOWEROFPLANT,float64,0,0.0
+Resumo Diário da Usina,DAILYYIELDOFPLANT,float64,0,0.0
+Resumo Diário da Usina,PLANTPR,float64,0,0.0
+Resumo Diário da Usina,PLANTTOTALVIELD,float64,0,0.0
+Resumo Diário da Usina,PLANTEQUIVALENTHOURS,float64,0,0.0
+Resumo Diário da Usina,PLANTPOWER,float64,0,0.0
+Resumo Diário da Usina,DAILYFEEDINENERGY,float64,0,0.0
+Resumo Diário da Usina,DAILYLOADENERGYCONSUMPPV,float64,0,0.0
+Resumo Diário da Usina,DAILYPURCHASEDENERGY,float64,0,0.0
+Resumo Diário da Usina,LOADPOWER,float64,0,0.0
+Resumo Diário da Usina,DAILYLOADCONSUMPTION,float64,0,0.0
+Resumo Diário da Usina,DAILYFEEDINENERGYPV,float64,0,0.0
+Resumo Diário da Usina,TOTALLOADCONSUMPTION,float64,0,0.0
+Resumo Diário da Usina,DATA,str,0,0.0
