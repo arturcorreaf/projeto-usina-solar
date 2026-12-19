@@ -1,4 +1,4 @@
-Base,Coluna,Tipo,Quantidade de nulos,Percentual de nulos (%)
+﻿Base,Coluna,Tipo,Quantidade de nulos,Percentual de nulos (%)
 Inversores,PSKEY,str,0,0.0
 Inversores,PSID,int64,0,0.0
 Inversores,TODAYYIELD,float64,0,0.0

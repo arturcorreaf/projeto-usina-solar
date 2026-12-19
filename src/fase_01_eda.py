@@ -18,7 +18,9 @@ from config import (
     REGISTROS_DIARIOS_ESPERADOS,
     CODIGO_ERRO,
     TEMPERATURA_INVALIDA,
-    LIMIAR_IRRADIANCIA_WM2
+    LIMIAR_IRRADIANCIA_WM2,
+    CSV_ENCODING,
+    FIGURE_DPI,
 )
 
 # ==================================================
@@ -108,6 +110,7 @@ dimensoes = pd.DataFrame([
 
 dimensoes.to_csv(
     TABLES_DIR / "eda_dimensoes_bases.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -170,6 +173,7 @@ df_descritivo = pd.concat(
 
 df_descritivo.to_csv(
     TABLES_DIR / "eda_analise_descritiva.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -210,6 +214,7 @@ df_estatisticas = pd.concat(
 
 df_estatisticas.to_csv(
     TABLES_DIR / "eda_sumario_estatistico_bruto.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -275,6 +280,7 @@ print(df_codigos_erro.to_string(index=False))
 
 df_codigos_erro.to_csv(
     TABLES_DIR / "eda_codigos_erro.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -344,6 +350,7 @@ print(df_temperaturas.round(4).to_string(index=False))
 
 df_temperaturas.to_csv(
     TABLES_DIR / "eda_temperaturas_anomalas.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -445,6 +452,7 @@ print(
 
 df_colunas_sem_variabilidade.to_csv(
     TABLES_DIR / "eda_colunas_vazias_constantes.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -512,6 +520,7 @@ df_estatisticas_complementares = pd.concat(
 
 df_estatisticas_complementares.to_csv(
     TABLES_DIR / "eda_sumario_estatistico_complementar.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 # ==================================================
@@ -634,6 +643,7 @@ print(
 
 df_duplicidades.to_csv(
     TABLES_DIR / "eda_diagnostico_duplicidades.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -702,11 +712,13 @@ print(distribuicao)
 
 distribuicao.to_csv(
     TABLES_DIR / "01_distribuicao_irradiancia.csv",
+    encoding=CSV_ENCODING,
     index_label="Faixa de irradiancia (W/m²)"
 )
 
 irradiancia_plano.describe().to_csv(
     TABLES_DIR / "01_estatisticas_irradiancia.csv",
+    encoding=CSV_ENCODING,
     header=["Valor"],
     index_label="Estatistica"
 )
@@ -729,7 +741,8 @@ plt.tight_layout()
 
 plt.savefig(
     FIGURES_DIR / "01_histograma_irradiancia_plano.png",
-    dpi=300
+    dpi=FIGURE_DPI,
+    bbox_inches="tight"
 )
 
 plt.show()
@@ -786,6 +799,7 @@ print(irradiancia_filtrada.skew())
 
 irradiancia_filtrada.describe().to_csv(
     TABLES_DIR / "01_estatisticas_irradiancia_filtrada.csv",
+    encoding=CSV_ENCODING,
     header=["Valor"],
     index_label="Estatistica"
 )
@@ -812,7 +826,8 @@ plt.tight_layout()
 
 plt.savefig(
     FIGURES_DIR / "01_histograma_irradiancia_filtrada.png",
-    dpi=300
+    dpi=FIGURE_DPI,
+    bbox_inches="tight"
 )
 
 plt.show()
@@ -922,6 +937,7 @@ print(
 # Salvamento dos resultados para documentação.
 df_completude.to_csv(
     TABLES_DIR / "01_completude_estacao_eda.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 
@@ -1325,7 +1341,7 @@ def plotar_irradiancia_potencia(
 
     fig.savefig(
         FIGURES_DIR / nome_arquivo,
-        dpi=300,
+        dpi=FIGURE_DPI,
         bbox_inches="tight"
     )
 
@@ -1438,6 +1454,7 @@ def diagnosticar_irradiancia_potencia(
 
     dados.to_csv(
         TABLES_DIR / f"{prefixo}_dados_grafico_irradiancia_potencia.csv",
+        encoding=CSV_ENCODING,
         index=False
     )
 
@@ -1445,6 +1462,7 @@ def diagnosticar_irradiancia_potencia(
 
     auditoria.sort_values("DEVICETIME").to_csv(
         TABLES_DIR / f"{prefixo}_auditoria_integracao.csv",
+        encoding=CSV_ENCODING,
         index=False
     )
 
@@ -1452,6 +1470,7 @@ def diagnosticar_irradiancia_potencia(
 
     leituras_pico.to_csv(
         TABLES_DIR / f"{prefixo}_potencias_individuais_pico.csv",
+        encoding=CSV_ENCODING,
         index=False
     )
 
@@ -1675,7 +1694,7 @@ fig.tight_layout(rect=[0, 0.08, 1, 0.92])
 # Salvamento do gráfico comparativo
 fig.savefig(
     FIGURES_DIR / "03_comparativo_irradiancia_potencia.png",
-    dpi=300,
+    dpi=FIGURE_DPI,
     bbox_inches="tight"
 )
 
@@ -1818,7 +1837,9 @@ print(diagnostico_inversores.to_string())
 # Exportação do diagnóstico para documentação dos resultados.
 
 diagnostico_inversores.to_csv(
-    TABLES_DIR / "04_diagnostico_potencia_inversores.csv"
+    TABLES_DIR / "04_diagnostico_potencia_inversores.csv",
+    encoding=CSV_ENCODING,
+    index_label="PSKEY"
 )
 
 # Estatísticas descritivas da potência por inversor.
@@ -1841,7 +1862,9 @@ print(inversores_boxplot["PSKEY"].nunique())
 # Exportação das estatísticas para consulta posterior.
 
 estatisticas_inversores.to_csv(
-    TABLES_DIR / "04_estatisticas_potencia_inversores.csv"
+    TABLES_DIR / "04_estatisticas_potencia_inversores.csv",
+    encoding=CSV_ENCODING,
+    index_label="PSKEY"
 )
 
 # Construção do boxplot de potência por inversor.
@@ -1891,7 +1914,7 @@ fig.tight_layout()
 
 fig.savefig(
     FIGURES_DIR / "04_boxplot_potencia_inversores.png",
-    dpi=300,
+    dpi=FIGURE_DPI,
     bbox_inches="tight"
 )
 
@@ -2190,7 +2213,7 @@ fig.tight_layout()
 
 fig.savefig(
     FIGURES_DIR / "05_serie_temporal_energia_diaria.png",
-    dpi=300,
+    dpi=FIGURE_DPI,
     bbox_inches="tight"
 )
 
@@ -2204,6 +2227,7 @@ plt.close(fig)
 
 usina_grafico[["DATA", "energia_mwh"]].to_csv(
     TABLES_DIR / "05_dados_energia_diaria.csv",
+    encoding=CSV_ENCODING,
     index=False
 )
 

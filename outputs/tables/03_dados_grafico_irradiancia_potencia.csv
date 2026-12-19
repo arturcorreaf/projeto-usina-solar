@@ -1,4 +1,4 @@
-DEVICETIME,SLOPETRANSIENTIRRADIATION,potencia_total_w,quantidade_inversores,potencias_validas,potencia_total_kw
+﻿DEVICETIME,SLOPETRANSIENTIRRADIATION,potencia_total_w,quantidade_inversores,potencias_validas,potencia_total_kw
 2026-10-06 06:35:00,9.2148,20873.0,20,20,20.873
 2026-10-06 06:40:00,8.8657,20026.0,20,20,20.026
 2026-10-06 06:45:00,9.737,20790.0,20,19,20.79

@@ -1,4 +1,4 @@
-data,linhas_recebidas,horarios_unicos,horarios_esperados,horarios_faltantes,registros_excedentes,horarios_fora_grade,duplicatas_exatas
+﻿data,linhas_recebidas,horarios_unicos,horarios_esperados,horarios_faltantes,registros_excedentes,horarios_fora_grade,duplicatas_exatas
 2026-10-01,292,288,288,0,4,0,4
 2026-10-02,289,288,288,0,1,0,1
 2026-10-03,290,288,288,0,2,0,2

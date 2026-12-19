@@ -39,3 +39,13 @@ TEMPERATURA_INVALIDA = 3276.7
 # Limite exploratório para análise de períodos
 # com maior incidência de irradiância solar.
 LIMIAR_IRRADIANCIA_WM2 = 200
+
+# Configurações de exportação dos resultados.
+
+# UTF-8 com BOM facilita o reconhecimento dos caracteres
+# acentuados em programas como o Microsoft Excel.
+CSV_ENCODING = "utf-8-sig"
+
+# Resolução das figuras exportadas, adequada para
+# documentação e apresentação dos resultados.
+FIGURE_DPI = 300

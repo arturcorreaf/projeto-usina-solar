@@ -1,4 +1,4 @@
-PSKEY,horarios_registrados,potencias_disponiveis,potencias_ausentes,potencias_zeradas,potencias_negativas,potencias_acima_nominal,horarios_sem_registro,disponibilidade_percentual
+﻿PSKEY,horarios_registrados,potencias_disponiveis,potencias_ausentes,potencias_zeradas,potencias_negativas,potencias_acima_nominal,horarios_sem_registro,disponibilidade_percentual
 2093517_1_10_3,4527,4499,28,10,0,0,0,99.38
 2093517_1_1_1,4527,4490,37,58,0,0,0,99.18
 2093517_1_1_2,4527,4469,58,10,0,0,0,98.72
