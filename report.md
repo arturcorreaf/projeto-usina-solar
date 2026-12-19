@@ -322,7 +322,7 @@ A implementação da EDA está em [`src/fase_01_eda.py`](src/fase_01_eda.py), co
 python src/fase_01_eda.py
 ```
 
-A etapa gera sete figuras em PNG a 300 DPI e 21 tabelas em CSV, com codificação UTF-8 com BOM, separador por vírgula e ponto decimal. As saídas permitem conferir as estatísticas e os dados utilizados nas visualizações, sem depender do versionamento do log do terminal. As bases brutas são obtidas conforme as instruções do [README](README.md).
+A etapa gera sete figuras em PNG a 300 DPI e 22 tabelas em CSV, com codificação UTF-8 com BOM, separador por vírgula e ponto decimal. As saídas permitem conferir as estatísticas e os dados utilizados nas visualizações, sem depender do versionamento do log do terminal. As bases brutas são obtidas conforme as instruções do [README](README.md).
 
 A cobertura dos inversores é relativa aos horários observados; os histogramas usam dados brutos não nulos, ainda com duplicatas; as curvas agregadas podem conter somas parciais; e o boxplot não controla pela potência instalada DC nem pela irradiância simultânea. Essas limitações restringem interpretações causais e não invalidam o objetivo exploratório das visualizações.
 
