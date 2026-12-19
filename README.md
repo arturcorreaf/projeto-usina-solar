@@ -52,33 +52,26 @@ O projeto é desenvolvido em Python, utilizando as seguintes ferramentas:
 
 ## Estrutura do Repositório
 
-O projeto está organizado para separar os dados, os códigos-fonte e os resultados gerados durante o desenvolvimento.
-
 ```text
-projeto-usina-solar-ml/
-│
-├── data/
-│   ├── raw/                 # Dados originais
-│   └── processed/           # Dados tratados
-│
-├── src/
-│   ├── config.py
-│   ├── fase_01_eda.py
-│   ├── fase_02_limpeza.py
-│   ├── fase_03_integracao.py
-│   ├── fase_04_performance.py
-│   ├── fase_05_regressao.py
-│   ├── fase_06_classificacao.py
-│   └── fase_07_avaliacao.py
-│
+projeto-usina-solar/
 ├── outputs/
-│   ├── figures/             # Gráficos e visualizações
-│   └── tables/              # Tabelas e resultados
-│
+│   ├── figures/          # Gráficos gerados pelas análises
+│   └── tables/           # Tabelas e resultados exportados
+├── src/
+│   ├── config.py         # Configurações gerais do projeto
+│   └── fase_01_eda.py    # Carga e análise exploratória
+├── .gitignore
 ├── README.md
-├── requirements.txt
-└── .gitignore
+├── report.md
+└── requirements.txt
 ```
+
+O diretório `data/raw/` deverá ser criado localmente para
+armazenar as bases de dados fornecidas pelo curso.
+Os dados originais não são versionados no GitHub.
+
+A estrutura será atualizada conforme a implementação
+das próximas fases do projeto.
 
 ## Etapas do Desenvolvimento
 
@@ -209,9 +202,18 @@ pip install -r requirements.txt
 
 ### 3. Obter as bases de dados
 
-Realize o download dos arquivos disponibilizados na seção
-de bases de dados e coloque os três arquivos CSV no
-diretório `data/raw/`.
+Obtenha os três arquivos CSV disponibilizados pelo curso
+para a realização do projeto avaliativo:
+
+- `inversores_5min_out2026.csv`
+- `estacao_meteorologica_5min_out2026.csv`
+- `usina_diario_out2026.csv`
+
+Crie o diretório `data/raw/` na raiz do projeto e coloque
+os três arquivos nessa pasta.
+
+As bases de dados originais não são versionadas no GitHub,
+conforme as orientações do projeto avaliativo.
 
 ### 4. Executar as etapas do projeto
 
