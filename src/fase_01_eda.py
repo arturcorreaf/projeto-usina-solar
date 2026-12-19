@@ -723,7 +723,15 @@ distribuicao.to_csv(
     index_label="Faixa de irradiancia (W/m²)"
 )
 
-irradiancia_plano.describe().to_csv(
+# Consolidação das estatísticas descritivas e da assimetria.
+
+estatisticas_irradiancia = irradiancia_plano.describe()
+
+estatisticas_irradiancia.loc["skew"] = (
+    irradiancia_plano.skew()
+)
+
+estatisticas_irradiancia.to_csv(
     TABLES_DIR / "01_estatisticas_irradiancia.csv",
     encoding=CSV_ENCODING,
     header=["Valor"],
@@ -754,7 +762,7 @@ plt.savefig(
 
 if EXIBIR_FIGURAS:
     plt.show()
-    plt.close()
+plt.close()
 
 # --------------------------------------------------
 # 1.6.1.1 - Histograma complementar de irradiância
@@ -803,9 +811,19 @@ print(irradiancia_filtrada.describe())
 print("\nAssimetria:")
 print(irradiancia_filtrada.skew())
 
+# Consolidação das estatísticas da irradiância filtrada.
+
+estatisticas_irradiancia_filtrada = (
+    irradiancia_filtrada.describe()
+)
+
+estatisticas_irradiancia_filtrada.loc["skew"] = (
+    irradiancia_filtrada.skew()
+)
+
 # Exportação das estatísticas complementares.
 
-irradiancia_filtrada.describe().to_csv(
+estatisticas_irradiancia_filtrada.to_csv(
     TABLES_DIR / "01_estatisticas_irradiancia_filtrada.csv",
     encoding=CSV_ENCODING,
     header=["Valor"],
@@ -840,7 +858,7 @@ plt.savefig(
 
 if EXIBIR_FIGURAS:
     plt.show()
-    plt.close()
+plt.close()
 
 # --------------------------------------------------
 # 1.6.2 - Preparação e diagnóstico dos dados
@@ -977,6 +995,16 @@ resumo_dias = (
 
 dia_alta = resumo_dias.index[0]
 dia_baixa = resumo_dias.index[-1]
+
+# Exportação da irradiação acumulada dos dias completos.
+# Permite verificar os critérios e os resultados da
+# seleção dos dias utilizados nos gráficos 2 e 3.
+
+resumo_dias.to_csv(
+    TABLES_DIR / "01_irradiacao_dias_completos.csv",
+    encoding=CSV_ENCODING,
+    index_label="DATA_ANALISE"
+)
 
 dias_selecionados = [dia_alta, dia_baixa]
 
@@ -1364,7 +1392,7 @@ def plotar_irradiancia_potencia(
 
     if EXIBIR_FIGURAS:
         plt.show()
-        plt.close()
+    plt.close()
 
 
 # --------------------------------------------------
@@ -1719,7 +1747,7 @@ fig.savefig(
 
 if EXIBIR_FIGURAS:
     plt.show()
-    plt.close()
+plt.close()
 
 # --------------------------------------------------
 # 1.6.6 - Gráfico 4: Boxplot da potência por inversor
@@ -1950,7 +1978,7 @@ fig.savefig(
 
 if EXIBIR_FIGURAS:
     plt.show()
-    plt.close()
+plt.close()
 
 # --------------------------------------------------
 # 1.6.7 - Gráfico 5: Série temporal da energia diária
@@ -2255,7 +2283,7 @@ fig.savefig(
 
 if EXIBIR_FIGURAS:
     plt.show()
-    plt.close()
+plt.close()
 
 
 # Exportação dos dados utilizados na visualização.

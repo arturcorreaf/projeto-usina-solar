@@ -176,6 +176,9 @@ Os dias de referência foram selecionados entre aqueles com grade meteorológica
 - **25/10/2026:** maior irradiação acumulada, 8.232,634 Wh/m².
 - **06/10/2026:** menor irradiação acumulada, 1.372,1816 Wh/m².
 
+**Evidência da seleção dos dias:** [irradiação acumulada
+dos dias completos](outputs/tables/01_irradiacao_dias_completos.csv).
+
 As curvas foram construídas agregando a potência ativa dos inversores por horário, após retirada de duplicatas exatas e neutralização do código inválido. A soma usa apenas as medições disponíveis e preserva o valor nulo quando todas estão ausentes. A unidade foi convertida de W para kW. A integração temporal foi auditada com uma junção externa e, para a visualização, os horários em comum foram selecionados.
 
 ![Irradiância e potência ativa no dia de maior irradiação](outputs/figures/02_irradiancia_potencia_25-10-2026.png)

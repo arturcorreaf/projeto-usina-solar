@@ -52,4 +52,4 @@ FIGURE_DPI = 300
 
 # Permite executar a análise com ou sem exibição
 # interativa das figuras.
-EXIBIR_FIGURAS = False
+EXIBIR_FIGURAS = True
