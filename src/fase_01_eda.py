@@ -1,9 +1,21 @@
-from pathlib import Path
-
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import matplotlib.dates as mdates
+
+from config import (
+    RAW_DIR,
+    FIGURES_DIR,
+    TABLES_DIR,
+    DATA_INICIO,
+    DATA_FIM,
+    QUANTIDADE_INVERSORES,
+    POTENCIA_NOMINAL_INVERSOR_KW,
+    POTENCIA_NOMINAL_USINA_KW,
+    INTERVALO_MINUTOS,
+    REGISTROS_DIARIOS_ESPERADOS,
+    CODIGO_ERRO
+)
 
 # ==================================================
 # FASE 1 - CARGA E ANÁLISE EXPLORATÓRIA (EDA)
@@ -14,12 +26,10 @@ import matplotlib.dates as mdates
 # e possíveis problemas que orientarão a preparação.
 
 # 1.1 - Configuração dos caminhos
+# Os caminhos são importados do arquivo config.py.
+# As pastas de saída são criadas caso ainda não existam.
 
-BASE_DIR = Path(__file__).resolve().parents[1]
-RAW_DIR = BASE_DIR / "data" / "raw"
-FIGURES_DIR = BASE_DIR / "outputs" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-TABLES_DIR = BASE_DIR / "outputs" / "tables"
 TABLES_DIR.mkdir(parents=True, exist_ok=True)
 
 # 1.2 - Carregamento dos arquivos CSV
@@ -233,8 +243,8 @@ for data in datas:
     # Horários esperados para as 24 horas do dia.
     horarios_esperados = pd.date_range(
         start=data,
-        periods=288,
-        freq="5min"
+        periods=REGISTROS_DIARIOS_ESPERADOS,
+        freq=f"{INTERVALO_MINUTOS}min"
     )
 
     # Horários realmente encontrados no arquivo.
@@ -397,10 +407,9 @@ for dia in dias_selecionados:
 # Investigação do código de erro na potência ativa.
 # O valor 2147483647 não representa uma medição física válida.
 
-codigo_erro = 2147483647
 
 leituras_erro = df_inversores[
-    df_inversores["TOTALACTIVEPOWER"] == codigo_erro
+    df_inversores["TOTALACTIVEPOWER"] == CODIGO_ERRO
 ]
 
 print("\n--- DIAGNÓSTICO DO CÓDIGO DE ERRO ---")
@@ -440,14 +449,14 @@ inversores_dia = (
 # Identificação e neutralização temporária do código de erro.
 
 erros_no_dia = (
-    inversores_dia["TOTALACTIVEPOWER"] == codigo_erro
+    inversores_dia["TOTALACTIVEPOWER"] == CODIGO_ERRO
 ).sum()
 
 print("\n--- CÓDIGOS DE ERRO NO DIA SELECIONADO ---")
 print("Ocorrências:", erros_no_dia)
 
 inversores_dia.loc[
-    inversores_dia["TOTALACTIVEPOWER"] == codigo_erro,
+    inversores_dia["TOTALACTIVEPOWER"] == CODIGO_ERRO,
     "TOTALACTIVEPOWER"
 ] = float("nan")
 
@@ -587,11 +596,13 @@ ax1.tick_params(axis="x", rotation=0)
 
 # Padronização das escalas dos eixos Y
 ax1.set_ylim(0, 3000)
-ax2.set_ylim(0, 2500)
+ax2.set_ylim(0, POTENCIA_NOMINAL_USINA_KW)
 
 # Padronização dos intervalos das marcações
 ax1.set_yticks(range(0, 3001, 500))
-ax2.set_yticks(range(0, 2501, 500))
+ax2.set_yticks(
+    range(0, POTENCIA_NOMINAL_USINA_KW + 1, 500)
+)
 
 fig.tight_layout()
 
@@ -700,14 +711,14 @@ print("Inversores:", duplicatas_inversores_removidas)
 # O valor 2147483647 não representa uma medição física válida.
 
 erros_no_dia = (
-    inversores_dia_baixa["TOTALACTIVEPOWER"] == codigo_erro
+    inversores_dia_baixa["TOTALACTIVEPOWER"] == CODIGO_ERRO
 ).sum()
 
 print("\n--- CÓDIGOS DE ERRO NO DIA SELECIONADO ---")
 print("Ocorrências:", erros_no_dia)
 
 inversores_dia_baixa.loc[
-    inversores_dia_baixa["TOTALACTIVEPOWER"] == codigo_erro,
+    inversores_dia_baixa["TOTALACTIVEPOWER"] == CODIGO_ERRO,
     "TOTALACTIVEPOWER"
 ] = float("nan")
 
@@ -884,11 +895,13 @@ ax1.legend(
 
 # Padronização das escalas dos eixos Y
 ax1.set_ylim(0, 3000)
-ax2.set_ylim(0, 2500)
+ax2.set_ylim(0, POTENCIA_NOMINAL_USINA_KW)
 
 # Padronização dos intervalos das marcações
 ax1.set_yticks(range(0, 3001, 500))
-ax2.set_yticks(range(0, 2501, 500))
+ax2.set_yticks(
+    range(0, POTENCIA_NOMINAL_USINA_KW + 1, 500)
+)
 fig.tight_layout()
 
 # Nome do arquivo gerado dinamicamente conforme o dia analisado.
@@ -959,10 +972,12 @@ for ax1, dados, dia, titulo in graficos:
 
      # Padronização dos eixos Y
     ax1.set_ylim(0, 3000)
-    ax2.set_ylim(0, 2500)
+    ax2.set_ylim(0, POTENCIA_NOMINAL_USINA_KW)
 
     ax1.set_yticks(range(0, 3001, 500))
-    ax2.set_yticks(range(0, 2501, 500))
+    ax2.set_yticks(
+    range(0, POTENCIA_NOMINAL_USINA_KW + 1, 500)
+    )
 
     # Padronização do intervalo de horários
     ax1.set_xlim(
@@ -1067,14 +1082,14 @@ print("Registros removidos:", duplicatas_boxplot)
 # Neutralização temporária do código de erro.
 
 erros_boxplot = (
-    inversores_boxplot["TOTALACTIVEPOWER"] == codigo_erro
+    inversores_boxplot["TOTALACTIVEPOWER"] == CODIGO_ERRO
 ).sum()
 
 print("\n--- CÓDIGOS DE ERRO ---")
 print("Ocorrências:", erros_boxplot)
 
 inversores_boxplot.loc[
-    inversores_boxplot["TOTALACTIVEPOWER"] == codigo_erro,
+    inversores_boxplot["TOTALACTIVEPOWER"] == CODIGO_ERRO,
     "TOTALACTIVEPOWER"
 ] = float("nan")
 
@@ -1127,11 +1142,11 @@ sns.boxplot(
 # Linha de referência da potência nominal dos inversores.
 
 ax.axhline(
-    y=125,
+    y=POTENCIA_NOMINAL_INVERSOR_KW,
     color="red",
     linestyle="--",
     linewidth=1.5,
-    label="Potência nominal (125 kW)"
+    label=f"Potência nominal ({POTENCIA_NOMINAL_INVERSOR_KW} kW)"
 )
 
 # Configuração dos títulos e eixos.
@@ -1189,8 +1204,8 @@ duplicatas_diarias = usina_grafico.duplicated(
 ).sum()
 
 datas_esperadas = pd.date_range(
-    start="2026-10-01",
-    end="2026-10-31",
+    start=DATA_INICIO,
+    end=DATA_FIM,
     freq="D"
 )
 

@@ -1,0 +1,33 @@
+from pathlib import Path
+
+# ==================================================
+# CONFIGURAÇÕES GERAIS DO PROJETO
+# ==================================================
+
+# Caminhos dos diretórios
+BASE_DIR = Path(__file__).resolve().parents[1]
+
+RAW_DIR = BASE_DIR / "data" / "raw"
+PROCESSED_DIR = BASE_DIR / "data" / "processed"
+
+FIGURES_DIR = BASE_DIR / "outputs" / "figures"
+TABLES_DIR = BASE_DIR / "outputs" / "tables"
+
+# Período de análise
+DATA_INICIO = "2026-10-01"
+DATA_FIM = "2026-10-31"
+
+# Características da usina
+QUANTIDADE_INVERSORES = 20
+POTENCIA_NOMINAL_INVERSOR_KW = 125
+
+POTENCIA_NOMINAL_USINA_KW = (
+    QUANTIDADE_INVERSORES * POTENCIA_NOMINAL_INVERSOR_KW
+)
+
+# Características da coleta de dados
+INTERVALO_MINUTOS = 5
+REGISTROS_DIARIOS_ESPERADOS = 24 * 60 // INTERVALO_MINUTOS
+
+# Código de erro identificado na telemetria
+CODIGO_ERRO = 2147483647
