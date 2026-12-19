@@ -52,33 +52,26 @@ O projeto é desenvolvido em Python, utilizando as seguintes ferramentas:
 
 ## Estrutura do Repositório
 
-O projeto está organizado para separar os dados, os códigos-fonte e os resultados gerados durante o desenvolvimento.
-
 ```text
-projeto-usina-solar-ml/
-│
-├── data/
-│   ├── raw/                 # Dados originais
-│   └── processed/           # Dados tratados
-│
-├── src/
-│   ├── config.py
-│   ├── fase_01_eda.py
-│   ├── fase_02_limpeza.py
-│   ├── fase_03_integracao.py
-│   ├── fase_04_performance.py
-│   ├── fase_05_regressao.py
-│   ├── fase_06_classificacao.py
-│   └── fase_07_avaliacao.py
-│
+projeto-usina-solar/
 ├── outputs/
-│   ├── figures/             # Gráficos e visualizações
-│   └── tables/              # Tabelas e resultados
-│
+│   ├── figures/          # Gráficos gerados pelas análises
+│   └── tables/           # Tabelas e resultados exportados
+├── src/
+│   ├── config.py         # Configurações gerais do projeto
+│   └── fase_01_eda.py    # Carga e análise exploratória
+├── .gitignore
 ├── README.md
-├── requirements.txt
-└── .gitignore
+├── report.md
+└── requirements.txt
 ```
+
+O diretório `data/raw/` deverá ser criado localmente para
+armazenar as bases de dados fornecidas pelo curso.
+Os dados originais não são versionados no GitHub.
+
+A estrutura será atualizada conforme a implementação
+das próximas fases do projeto.
 
 ## Etapas do Desenvolvimento
 
@@ -105,15 +98,64 @@ Implementação e avaliação de modelos de classificação utilizando KNN e Ár
 ### Fase 7 — Avaliação e Veredito de Negócio
 Avaliação dos modelos, análise das matrizes de confusão, cálculo dos custos dos erros de classificação e escolha do modelo mais adequado para utilização na usina.
 
-## Resultados e Conclusões
+## Resumo Executivo
 
-Os resultados detalhados das análises, diagnósticos, modelos de Machine Learning e avaliações financeiras estão documentados no relatório técnico do projeto.
+### Fase 1 — Análise Exploratória (EDA)
+
+A análise dos dados da usina fotovoltaica referentes a outubro
+de 2026 permitiu identificar inconsistências na telemetria,
+diferenças de desempenho entre inversores e comportamentos
+operacionais que serão investigados nas próximas etapas.
+
+#### Principais resultados
+
+| Indicador | Resultado |
+| --- | ---: |
+| Inversores analisados | 20 |
+| Potência nominal AC da usina | 2.500 kW |
+| Energia total registrada no mês | 352,76 MWh |
+| Energia média diária | 11,38 MWh |
+| Maior produção diária (19/10) | 18,9692 MWh |
+| Menor produção diária (06/10) | 3,4101 MWh |
+| Cobertura temporal da estação meteorológica | 99,46% |
+| Disponibilidade de potência nos horários observados | 99,18% |
+
+#### Principais achados
+
+- Identificação de 1.175 registros duplicados, 11 colunas
+  completamente vazias e 13 colunas constantes.
+- Detecção de códigos de erro na potência ativa e valores
+  fisicamente impossíveis nas medições de temperatura.
+- Distribuição assimétrica da irradiância e presença de
+  picos extremos que necessitam de investigação.
+- Concentração de 67,17% das leituras de potência zerada
+  nos inversores `2093517_1_9_3` e `2093517_1_2_1`.
+- Menor potência média registrada no inversor
+  `2093517_1_10_3`, constituindo um indício a investigar.
+- Produção energética 17,15% inferior em 25/10 em relação
+  a 19/10, apesar da irradiação aproximadamente 0,69% superior.
+
+Os resultados obtidos orientam as decisões de tratamento,
+integração e análise de performance das próximas fases.
+As diferenças observadas ainda não constituem diagnósticos
+definitivos de falhas ou estimativas de energia perdida.
+
+### Resultados das próximas fases
+
+Os diagnósticos definitivos dos inversores, as estimativas
+de perdas energéticas e financeiras, a avaliação dos modelos
+de Machine Learning e a recomendação para utilização em
+produção serão incorporados conforme o avanço do projeto.
+
+### Relatório técnico
+
+As análises detalhadas, os gráficos, as tabelas, as
+justificativas metodológicas e as conclusões de cada fase
+estão disponíveis no relatório técnico.
 
 📄 **[Acessar o Relatório Técnico (report.md)](report.md)**
 
 O relatório será atualizado ao longo do desenvolvimento, reunindo os principais resultados de cada fase e as conclusões obtidas.
-
-Ao final do projeto, esta seção também apresentará um resumo executivo com as principais descobertas, perdas identificadas e o modelo recomendado para produção.
 
 ## Dicionário de Dados
 
@@ -143,35 +185,52 @@ Para estimar o impacto financeiro das perdas e avaliar os modelos, serão utiliz
 
 A escolha do modelo final considerará não apenas suas métricas estatísticas, mas também o impacto financeiro e operacional dos erros de classificação.
 
-## Como Executar
+## Como executar o projeto
 
 ### 1. Clonar o repositório
 
 ```bash
-git clone https://github.com/arturcorreaf/projeto-usina-solar-ml.git
+git clone https://github.com/arturcorreaf/projeto-usina-solar.git
+cd projeto-usina-solar
 ```
 
-### 2. Acessar a pasta do projeto
-
-```bash
-cd projeto-usina-solar-ml
-```
-
-### 3. Instalar as dependências
+### 2. Instalar as dependências
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 4. Adicionar os dados
+### 3. Obter as bases de dados
 
-Adicione os três arquivos CSV na pasta `data/raw/`.
+Obtenha os três arquivos CSV disponibilizados pelo curso
+para a realização do projeto avaliativo:
 
-### 5. Executar o projeto
+- `inversores_5min_out2026.csv`
+- `estacao_meteorologica_5min_out2026.csv`
+- `usina_diario_out2026.csv`
 
-Os scripts Python estão organizados por fase dentro da pasta `src/`.
+Crie o diretório `data/raw/` na raiz do projeto e coloque
+os três arquivos nessa pasta.
 
-Após a implementação, cada fase poderá ser executada individualmente, seguindo a sequência definida no projeto.
+As bases de dados originais não são versionadas no GitHub,
+conforme as orientações do projeto avaliativo.
+
+### 4. Executar as etapas do projeto
+
+Os comandos devem ser executados a partir da raiz do repositório.
+
+| Fase | Comando |
+|---|---|
+| Fase 1 - Análise Exploratória | `python src/fase_01_eda.py` |
+
+Os resultados são exportados automaticamente para os
+diretórios `outputs/figures/` e `outputs/tables/`.
+
+Para executar a análise sem abrir as janelas dos gráficos,
+altere `EXIBIR_FIGURAS` para `False` no arquivo `src/config.py`.
+
+As instruções serão atualizadas conforme a implementação
+das próximas fases.
 
 ## Versionamento
 
