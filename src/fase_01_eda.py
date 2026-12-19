@@ -3,6 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import matplotlib.dates as mdates
+from time import perf_counter
 
 from config import (
     RAW_DIR,
@@ -27,6 +28,9 @@ from config import (
 # Explorar as três bases de dados da usina solar,
 # identificando suas características, inconsistências
 # e possíveis problemas que orientarão a preparação.
+
+# Registro do início da execução da análise exploratória.
+inicio_execucao = perf_counter()
 
 # 1.1 - Configuração dos caminhos
 # Os caminhos são importados do arquivo config.py.
@@ -1037,514 +1041,474 @@ print(
         ["PSKEY", "TOTALACTIVEPOWER", "DEVICETIME"]
     ].to_string(index=False)
 )
+
+# --------------------------------------------------
+# Função auxiliar: preparação dos dados de
+# irradiância e potência ativa por dia
+# --------------------------------------------------
+
+def preparar_dados_irradiancia_potencia(
+    dia,
+    estacao,
+    inversores
+):
+
+    print(f"\n--- PREPARAÇÃO DOS DADOS: {dia} ---")
+
+    # Seleção dos registros do dia analisado.
+    # As bases originais permanecem inalteradas.
+
+    estacao_dia = estacao[
+        estacao["DATA_ANALISE"] == dia
+    ].copy()
+
+    inversores_dia = inversores[
+        inversores["DEVICETIME"].dt.date == dia
+    ].copy()
+
+    # Verificação da existência de registros.
+
+    if estacao_dia.empty or inversores_dia.empty:
+        raise ValueError(
+            f"Dados insuficientes para o dia {dia}."
+        )
+
+    # Identificação de duplicatas exatas.
+
+    duplicatas_estacao = estacao_dia.duplicated().sum()
+
+    duplicatas_inversores = inversores_dia.duplicated().sum()
+
+    # Remoção temporária das duplicatas exatas.
+
+    estacao_dia = estacao_dia.drop_duplicates().copy()
+
+    inversores_dia = inversores_dia.drop_duplicates().copy()
+
+    print("\nDuplicatas exatas removidas:")
+    print("Estação meteorológica:", duplicatas_estacao)
+    print("Inversores:", duplicatas_inversores)
+
+    # Verificação de registros conflitantes.
+    # Após remover linhas idênticas, nenhuma chave
+    # de identificação deve continuar repetida.
+
+    conflitos_estacao = estacao_dia.duplicated(
+        subset=["DEVICETIME"],
+        keep=False
+    )
+
+    conflitos_inversores = inversores_dia.duplicated(
+        subset=["PSKEY", "DEVICETIME"],
+        keep=False
+    )
+
+    if conflitos_estacao.any() or conflitos_inversores.any():
+        raise ValueError(
+            f"Registros conflitantes encontrados em {dia}. "
+            "Investigue os dados antes da integração."
+        )
+
+    print("Registros conflitantes: nenhum")
+
+    # Seleção das variáveis meteorológicas necessárias.
+    # Realizada somente após verificar as duplicidades.
+
+    estacao_dia = estacao_dia[
+        ["DEVICETIME", "SLOPETRANSIENTIRRADIATION"]
+    ].copy()
+
+    # Identificação e neutralização temporária
+    # do código de erro na potência ativa.
+
+    erros_no_dia = (
+        inversores_dia["TOTALACTIVEPOWER"] == CODIGO_ERRO
+    ).sum()
+
+    inversores_dia["TOTALACTIVEPOWER"] = (
+        inversores_dia["TOTALACTIVEPOWER"]
+        .replace(CODIGO_ERRO, np.nan)
+    )
+
+    print("\nCódigos de erro neutralizados:", erros_no_dia)
+
+    # Agregação da potência ativa por horário.
+    # min_count=1 preserva NaN quando todas as
+    # medições de potência estão ausentes.
+
+    potencia_por_horario = (
+        inversores_dia.groupby("DEVICETIME")
+        .agg(
+            potencia_total_w=(
+                "TOTALACTIVEPOWER",
+                lambda valores: valores.sum(min_count=1)
+            ),
+            quantidade_inversores=("PSKEY", "nunique"),
+            potencias_validas=("TOTALACTIVEPOWER", "count")
+        )
+        .reset_index()
+    )
+
+    # Conversão da potência de W para kW.
+
+    potencia_por_horario["potencia_total_kw"] = (
+        potencia_por_horario["potencia_total_w"] / 1000
+    )
+
+    # Auditoria da integração temporal.
+
+    df_auditoria = pd.merge(
+        estacao_dia,
+        potencia_por_horario,
+        on="DEVICETIME",
+        how="outer",
+        indicator=True,
+        validate="one_to_one"
+    )
+
+    contagem_integracao = (
+        df_auditoria["_merge"].value_counts()
+    )
+
+    print("\n--- AUDITORIA DA INTEGRAÇÃO ---")
+
+    print(
+        "Horários presentes nas duas tabelas:",
+        contagem_integracao.get("both", 0)
+    )
+
+    print(
+        "Horários somente na estação:",
+        contagem_integracao.get("left_only", 0)
+    )
+
+    print(
+        "Horários somente nos inversores:",
+        contagem_integracao.get("right_only", 0)
+    )
+
+    # Seleção dos horários presentes nas duas bases.
+
+    df_integrado = (
+        df_auditoria[
+            df_auditoria["_merge"] == "both"
+        ]
+        .drop(columns="_merge")
+        .sort_values("DEVICETIME")
+        .reset_index(drop=True)
+    )
+
+    if df_integrado.empty:
+        raise ValueError(
+            f"Nenhum horário integrado para o dia {dia}."
+        )
+    # Restauração do tipo inteiro nas colunas de contagem.
+    # O merge outer pode convertê-las temporariamente para float.
+
+    colunas_contagem = [
+        "quantidade_inversores",
+        "potencias_validas"
+    ]
+
+    df_integrado[colunas_contagem] = (
+        df_integrado[colunas_contagem].astype(int)
+    )
+    # Retorno dos dados preparados e da auditoria.
+
+    return df_integrado, inversores_dia, df_auditoria
+
+
+# --------------------------------------------------
+# Função auxiliar: visualização da irradiância
+# e da potência ativa total da usina
+# --------------------------------------------------
+
+def plotar_irradiancia_potencia(
+    dados,
+    dia,
+    numero_grafico
+):
+
+    # Construção da figura e do primeiro eixo.
+
+    fig, ax1 = plt.subplots(figsize=(13, 6))
+
+    # Irradiância no plano dos módulos.
+
+    linha_irradiancia, = ax1.plot(
+        dados["DEVICETIME"],
+        dados["SLOPETRANSIENTIRRADIATION"],
+        label="Irradiância (W/m²)",
+        color="tab:blue",
+        linewidth=2
+    )
+
+    ax1.set_xlabel("Horário")
+    ax1.set_ylabel("Irradiância (W/m²)")
+
+    ax1.set_title(
+        f"Irradiância e Potência Ativa - "
+        f"{dia.strftime('%d/%m/%Y')}"
+    )
+
+    ax1.grid(alpha=0.3)
+
+    # Criação do segundo eixo vertical.
+
+    ax2 = ax1.twinx()
+
+    linha_potencia, = ax2.plot(
+        dados["DEVICETIME"],
+        dados["potencia_total_kw"],
+        label="Potência ativa total (kW)",
+        color="tab:orange",
+        linewidth=2
+    )
+
+    ax2.set_ylabel("Potência ativa (kW)")
+
+    # Legenda conjunta dos dois eixos.
+
+    ax1.legend(
+        handles=[
+            linha_irradiancia,
+            linha_potencia
+        ],
+        loc="upper left"
+    )
+
+    # Formatação do eixo horizontal.
+
+    ax1.xaxis.set_major_locator(
+        mdates.HourLocator(interval=2)
+    )
+
+    ax1.xaxis.set_major_formatter(
+        mdates.DateFormatter("%H:%M")
+    )
+
+    ax1.tick_params(axis="x", rotation=0)
+
+    # Padronização das escalas dos eixos verticais.
+
+    ax1.set_ylim(0, 3000)
+
+    ax2.set_ylim(
+        0,
+        POTENCIA_NOMINAL_USINA_KW
+    )
+
+    # Padronização dos intervalos das marcações.
+
+    ax1.set_yticks(
+        range(0, 3001, 500)
+    )
+
+    ax2.set_yticks(
+        range(
+            0,
+            POTENCIA_NOMINAL_USINA_KW + 1,
+            500
+        )
+    )
+
+    fig.tight_layout()
+
+    # Nome dinâmico do arquivo.
+
+    nome_arquivo = (
+        f"{numero_grafico:02d}_irradiancia_potencia_"
+        f"{dia.strftime('%d-%m-%Y')}.png"
+    )
+
+    # Exportação da figura.
+
+    fig.savefig(
+        FIGURES_DIR / nome_arquivo,
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.show()
+    plt.close(fig)
+
+
+# --------------------------------------------------
+# Função auxiliar: diagnóstico dos dados integrados
+# de irradiância e potência ativa
+# --------------------------------------------------
+
+def diagnosticar_irradiancia_potencia(
+    dados,
+    inversores_dia,
+    auditoria,
+    dia,
+    numero_grafico
+):
+
+    print(f"\n--- VERIFICAÇÃO DO GRÁFICO {numero_grafico} ---")
+
+    print("Dia analisado:", dia)
+    print("Registros integrados:", len(dados))
+
+    print(
+        "Inversores registrados por horário:",
+        dados["quantidade_inversores"].min(),
+        "a",
+        dados["quantidade_inversores"].max()
+    )
+
+    print(
+        "Potências válidas por horário:",
+        dados["potencias_validas"].min(),
+        "a",
+        dados["potencias_validas"].max()
+    )
+
+    # Identificação de horários com equipamentos
+    # ou medições de potência ausentes.
+
+    horarios_inversores_incompletos = (
+        dados["quantidade_inversores"] < QUANTIDADE_INVERSORES
+    ).sum()
+
+    horarios_potencias_incompletas = (
+        dados["potencias_validas"] < QUANTIDADE_INVERSORES
+    ).sum()
+
+    print(
+        "Horários com menos de 20 inversores:",
+        horarios_inversores_incompletos
+    )
+
+    print(
+        "Horários com menos de 20 potências válidas:",
+        horarios_potencias_incompletas
+    )
+
+    # Resumo estatístico da potência total.
+
+    print("\nResumo estatístico da potência total:")
+    print(dados["potencia_total_kw"].describe())
+
+    # Verificação da existência de potências válidas.
+
+    if dados["potencia_total_kw"].notna().sum() == 0:
+        raise ValueError(
+            f"Nenhuma potência válida encontrada em {dia}."
+        )
+
+    # Identificação do pico de potência.
+
+    indice_pico = dados["potencia_total_kw"].idxmax()
+
+    pico = dados.loc[indice_pico]
+
+    print("\n--- PICO DE POTÊNCIA ---")
+
+    print(
+        pico[
+            [
+                "DEVICETIME",
+                "SLOPETRANSIENTIRRADIATION",
+                "potencia_total_kw",
+                "quantidade_inversores",
+                "potencias_validas"
+            ]
+        ]
+    )
+
+    # Inspeção individual dos inversores no pico.
+
+    horario_pico = pico["DEVICETIME"]
+
+    leituras_pico = inversores_dia[
+        inversores_dia["DEVICETIME"] == horario_pico
+    ][["PSKEY", "TOTALACTIVEPOWER"]].sort_values(
+        by="TOTALACTIVEPOWER",
+        ascending=False
+    )
+
+    print("\nPotência individual dos inversores no pico:")
+    print(leituras_pico.to_string(index=False))
+
+    # Exportação dos dados utilizados no gráfico.
+
+    prefixo = f"{numero_grafico:02d}"
+
+    dados.to_csv(
+        TABLES_DIR / f"{prefixo}_dados_grafico_irradiancia_potencia.csv",
+        index=False
+    )
+
+    # Exportação da auditoria da integração temporal.
+
+    auditoria.sort_values("DEVICETIME").to_csv(
+        TABLES_DIR / f"{prefixo}_auditoria_integracao.csv",
+        index=False
+    )
+
+    # Exportação das potências individuais no pico.
+
+    leituras_pico.to_csv(
+        TABLES_DIR / f"{prefixo}_potencias_individuais_pico.csv",
+        index=False
+    )
+
+
 # --------------------------------------------------
 # 1.6.3 - Gráfico 2: Irradiância x Potência
 # Dia de maior irradiação
 # --------------------------------------------------
 
-# Seleção dos registros do dia de maior irradiação.
-# As cópias são utilizadas para evitar dupla contagem
-# de linhas integralmente duplicadas.
-
-estacao_dia = (
-    estacao_visual[
-        estacao_visual["DATA_ANALISE"] == dia_alta
-    ]
-    .drop_duplicates()
-    [["DEVICETIME", "SLOPETRANSIENTIRRADIATION"]]
-    .copy()
-)
-
-inversores_dia = (
-    inversores_visual[
-        inversores_visual["DEVICETIME"].dt.date == dia_alta
-    ]
-    .drop_duplicates()
-    .copy()
-)
-
-# Identificação e neutralização temporária do código de erro.
-
-erros_no_dia = (
-    inversores_dia["TOTALACTIVEPOWER"] == CODIGO_ERRO
-).sum()
-
-print("\n--- CÓDIGOS DE ERRO NO DIA SELECIONADO ---")
-print("Ocorrências:", erros_no_dia)
-
-inversores_dia.loc[
-    inversores_dia["TOTALACTIVEPOWER"] == CODIGO_ERRO,
-    "TOTALACTIVEPOWER"
-] = float("nan")
-
-# Soma da potência ativa dos inversores por horário.
-# A potência original está em W e será convertida para kW.
-# min_count=1 evita transformar leituras totalmente ausentes em zero.
-
-potencia_por_horario = (
-    inversores_dia.groupby("DEVICETIME")
-    .agg(
-        potencia_total_w=(
-            "TOTALACTIVEPOWER",
-            lambda valores: valores.sum(min_count=1)
-        ),
-        quantidade_inversores=("PSKEY", "nunique"),
-        potencias_validas=("TOTALACTIVEPOWER", "count")
+df_grafico, inversores_dia, df_auditoria_alta = (
+    preparar_dados_irradiancia_potencia(
+        dia_alta,
+        estacao_visual,
+        inversores_visual
     )
-    .reset_index()
 )
 
-potencia_por_horario["potencia_total_kw"] = (
-    potencia_por_horario["potencia_total_w"] / 1000
+diagnosticar_irradiancia_potencia(
+    df_grafico,
+    inversores_dia,
+    df_auditoria_alta,
+    dia_alta,
+    2
 )
 
-# Integração das tabelas pelo horário de leitura.
-# A validação one_to_one garante um único registro por horário
-# em cada tabela utilizada na integração.
-
-df_grafico = pd.merge(
-    estacao_dia,
-    potencia_por_horario,
-    on="DEVICETIME",
-    how="inner",
-    validate="one_to_one"
-).sort_values("DEVICETIME")
-
-# Verificação dos dados utilizados no gráfico.
-
-print("\n--- VERIFICAÇÃO DO GRÁFICO 2 ---")
-
-print("Dia analisado:", dia_alta)
-print("Registros integrados:", len(df_grafico))
-
-print(
-    "Inversores registrados por horário:",
-    df_grafico["quantidade_inversores"].min(),
-    "a",
-    df_grafico["quantidade_inversores"].max()
+plotar_irradiancia_potencia(
+    df_grafico,
+    dia_alta,
+    2
 )
-
-print(
-    "Potências válidas por horário:",
-    df_grafico["potencias_validas"].min(),
-    "a",
-    df_grafico["potencias_validas"].max()
-)
-
-print("\nResumo estatístico da potência total:")
-print(df_grafico["potencia_total_kw"].describe())
-
-# Identificação do horário de maior geração.
-
-indice_pico = df_grafico["potencia_total_kw"].idxmax()
-
-pico = df_grafico.loc[indice_pico]
-
-print("\n--- PICO DE GERAÇÃO ---")
-
-print(
-    pico[
-        [
-            "DEVICETIME",
-            "SLOPETRANSIENTIRRADIATION",
-            "potencia_total_kw"
-        ]
-    ]
-)
-
-# Inspeção das potências individuais no horário do pico.
-
-horario_pico = pico["DEVICETIME"]
-
-leituras_pico = inversores_dia[
-    inversores_dia["DEVICETIME"] == horario_pico
-][["PSKEY", "TOTALACTIVEPOWER"]].sort_values(
-    by="TOTALACTIVEPOWER",
-    ascending=False
-)
-
-print("\nPotência individual dos inversores no pico:")
-print(leituras_pico.to_string(index=False))
-
-# Construção do gráfico com dois eixos verticais.
-# Cada eixo representa uma grandeza e unidade diferente.
-
-fig, ax1 = plt.subplots(figsize=(13, 6))
-
-linha_irradiancia, = ax1.plot(
-    df_grafico["DEVICETIME"],
-    df_grafico["SLOPETRANSIENTIRRADIATION"],
-    label="Irradiância (W/m²)",
-    color="tab:blue",
-    linewidth=2
-)
-
-ax1.set_xlabel("Horário")
-ax1.set_ylabel("Irradiância (W/m²)")
-ax1.set_title(
-    f"Irradiância e Potência Ativa - {dia_alta.strftime('%d/%m/%Y')}"
-)
-
-ax1.grid(alpha=0.3)
-
-ax2 = ax1.twinx()
-
-linha_potencia, = ax2.plot(
-    df_grafico["DEVICETIME"],
-    df_grafico["potencia_total_kw"],
-    label="Potência ativa total (kW)",
-    color="tab:orange",
-    linewidth=2
-)
-
-ax2.set_ylabel("Potência ativa (kW)")
-
-# Legenda conjunta para os dois eixos.
-
-ax1.legend(
-    handles=[linha_irradiancia, linha_potencia],
-    loc="upper left"
-)
-
-# Formatação dos horários no eixo X
-ax1.xaxis.set_major_locator(mdates.HourLocator(interval=2))
-ax1.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
-ax1.tick_params(axis="x", rotation=0)
-
-# Padronização das escalas dos eixos Y
-ax1.set_ylim(0, 3000)
-ax2.set_ylim(0, POTENCIA_NOMINAL_USINA_KW)
-
-# Padronização dos intervalos das marcações
-ax1.set_yticks(range(0, 3001, 500))
-ax2.set_yticks(
-    range(0, POTENCIA_NOMINAL_USINA_KW + 1, 500)
-)
-
-fig.tight_layout()
-
-nome_arquivo = (
-    f"02_irradiancia_potencia_{dia_alta.strftime('%d-%m-%Y')}.png"
-)
-
-plt.savefig(
-    FIGURES_DIR / nome_arquivo,
-    dpi=300,
-    bbox_inches="tight"
-)
-
-plt.show()
-plt.close(fig)
-
 # --------------------------------------------------
 # 1.6.4 - Gráfico 3: Irradiância x Potência
 # Dia de menor irradiação
 # --------------------------------------------------
 
-# Seleção dos registros do dia de menor irradiação.
-# Utilizadas cópias para preservar as tabelas originais.
-
-estacao_dia_baixa = estacao_visual[
-    estacao_visual["DATA_ANALISE"] == dia_baixa
-][["DEVICETIME", "SLOPETRANSIENTIRRADIATION"]].copy()
-
-inversores_dia_baixa = inversores_visual[
-    inversores_visual["DEVICETIME"].dt.date == dia_baixa
-].copy()
-
-
-# Verificação de duplicidades conflitantes.
-# Registros com o mesmo horário ou identificador podem apresentar
-# valores diferentes; nesse caso, não devemos somá-los automaticamente.
-
-duplicados_estacao = estacao_dia_baixa[
-    estacao_dia_baixa.duplicated(
-        subset=["DEVICETIME"],
-        keep=False
+df_grafico_baixa, inversores_dia_baixa, df_auditoria_baixa = (
+    preparar_dados_irradiancia_potencia(
+        dia_baixa,
+        estacao_visual,
+        inversores_visual
     )
-]
-
-conflitos_estacao = (
-    duplicados_estacao
-    .groupby("DEVICETIME")
-    .nunique(dropna=False)
-    .gt(1)
-    .any(axis=1)
 )
 
-duplicados_inversores = inversores_dia_baixa[
-    inversores_dia_baixa.duplicated(
-        subset=["PSKEY", "DEVICETIME"],
-        keep=False
-    )
-]
-
-conflitos_inversores = (
-    duplicados_inversores
-    .groupby(["PSKEY", "DEVICETIME"])
-    .nunique(dropna=False)
-    .gt(1)
-    .any(axis=1)
+diagnosticar_irradiancia_potencia(
+    df_grafico_baixa,
+    inversores_dia_baixa,
+    df_auditoria_baixa,
+    dia_baixa,
+    3
 )
 
-print("\n--- VERIFICAÇÃO DE DUPLICIDADES CONFLITANTES: GRÁFICO 3 ---")
-
-print(
-    "Combinações conflitantes na estação:",
-    conflitos_estacao.sum()
+plotar_irradiancia_potencia(
+    df_grafico_baixa,
+    dia_baixa,
+    3
 )
 
-print(
-    "Combinações conflitantes nos inversores:",
-    conflitos_inversores.sum()
-)
-
-# Interrompe a construção do gráfico se houver leituras
-# divergentes para a mesma chave. É necessário investigar
-# esses registros antes de decidir como utilizá-los.
-
-if conflitos_estacao.any() or conflitos_inversores.any():
-    raise ValueError(
-        "Foram encontradas duplicidades conflitantes em 06/10. "
-        "Investigue as leituras antes de construir o gráfico."
-    )
-
-
-# Removido somente duplicidades integralmente idênticas
-# nas cópias temporárias utilizadas na visualização.
-
-duplicatas_estacao_removidas = estacao_dia_baixa.duplicated().sum()
-duplicatas_inversores_removidas = inversores_dia_baixa.duplicated().sum()
-
-estacao_dia_baixa = estacao_dia_baixa.drop_duplicates()
-inversores_dia_baixa = inversores_dia_baixa.drop_duplicates()
-
-print("\n--- DUPLICIDADES EXATAS REMOVIDAS TEMPORARIAMENTE ---")
-print("Estação meteorológica:", duplicatas_estacao_removidas)
-print("Inversores:", duplicatas_inversores_removidas)
-
-
-# Identificação e neutralização temporária do código de erro.
-# O valor 2147483647 não representa uma medição física válida.
-
-erros_no_dia = (
-    inversores_dia_baixa["TOTALACTIVEPOWER"] == CODIGO_ERRO
-).sum()
-
-print("\n--- CÓDIGOS DE ERRO NO DIA SELECIONADO ---")
-print("Ocorrências:", erros_no_dia)
-
-inversores_dia_baixa.loc[
-    inversores_dia_baixa["TOTALACTIVEPOWER"] == CODIGO_ERRO,
-    "TOTALACTIVEPOWER"
-] = float("nan")
-
-
-# Soma da potência ativa dos inversores por horário.
-# TOTALACTIVEPOWER está em W e será convertido para kW.
-# min_count=1 evita transformar horários totalmente ausentes em zero.
-
-potencia_por_horario_baixa = (
-    inversores_dia_baixa.groupby("DEVICETIME")
-    .agg(
-        potencia_total_w=(
-            "TOTALACTIVEPOWER",
-            lambda valores: valores.sum(min_count=1)
-        ),
-        quantidade_inversores=("PSKEY", "nunique"),
-        potencias_validas=("TOTALACTIVEPOWER", "count")
-    )
-    .reset_index()
-)
-
-potencia_por_horario_baixa["potencia_total_kw"] = (
-    potencia_por_horario_baixa["potencia_total_w"] / 1000
-)
-
-
-# Auditoria da integração temporal.
-# O outer permite identificar horários presentes somente
-# na estação, somente nos inversores ou em ambas as tabelas.
-
-df_auditoria_baixa = pd.merge(
-    estacao_dia_baixa,
-    potencia_por_horario_baixa,
-    on="DEVICETIME",
-    how="outer",
-    indicator=True,
-    validate="one_to_one"
-)
-
-contagem_integracao = (
-    df_auditoria_baixa["_merge"]
-    .value_counts()
-)
-
-print("\n--- AUDITORIA DA INTEGRAÇÃO: GRÁFICO 3 ---")
-
-print(
-    "Horários presentes nas duas tabelas:",
-    contagem_integracao.get("both", 0)
-)
-
-print(
-    "Horários somente na estação:",
-    contagem_integracao.get("left_only", 0)
-)
-
-print(
-    "Horários somente nos inversores:",
-    contagem_integracao.get("right_only", 0)
-)
-
-
-# Para o gráfico, utilizamos somente os horários
-# que possuem correspondência entre as duas tabelas.
-
-df_grafico_baixa = (
-    df_auditoria_baixa[
-        df_auditoria_baixa["_merge"] == "both"
-    ]
-    .drop(columns="_merge")
-    .sort_values("DEVICETIME")
-    .copy()
-)
-
-
-# Verificação dos registros utilizados no gráfico.
-
-print("\n--- VERIFICAÇÃO DO GRÁFICO 3 ---")
-
-print("Dia analisado:", dia_baixa)
-
-print("Registros integrados:", len(df_grafico_baixa))
-
-print(
-    "Inversores registrados por horário:",
-    df_grafico_baixa["quantidade_inversores"].min(),
-    "a",
-    df_grafico_baixa["quantidade_inversores"].max()
-)
-
-print(
-    "Potências válidas por horário:",
-    df_grafico_baixa["potencias_validas"].min(),
-    "a",
-    df_grafico_baixa["potencias_validas"].max()
-)
-
-print("\nResumo estatístico da potência total:")
-print(df_grafico_baixa["potencia_total_kw"].describe())
-
-
-# Identificação do horário de maior geração.
-
-indice_pico_baixa = (
-    df_grafico_baixa["potencia_total_kw"].idxmax()
-)
-
-pico_baixa = df_grafico_baixa.loc[indice_pico_baixa]
-
-print("\n--- PICO DE GERAÇÃO ---")
-
-print(
-    pico_baixa[
-        [
-            "DEVICETIME",
-            "SLOPETRANSIENTIRRADIATION",
-            "potencia_total_kw"
-        ]
-    ]
-)
-
-
-# Construção do gráfico com dois eixos verticais.
-# Cada eixo representa uma grandeza e unidade diferente.
-
-fig, ax1 = plt.subplots(figsize=(13, 6))
-
-linha_irradiancia, = ax1.plot(
-    df_grafico_baixa["DEVICETIME"],
-    df_grafico_baixa["SLOPETRANSIENTIRRADIATION"],
-    label="Irradiância (W/m²)",
-    color="tab:blue",
-    linewidth=2
-)
-
-ax1.set_xlabel("Horário")
-ax1.set_ylabel("Irradiância (W/m²)")
-
-ax1.set_title(
-    f"Irradiância e Potência Ativa - "
-    f"{dia_baixa.strftime('%d/%m/%Y')}"
-)
-
-ax1.grid(alpha=0.3)
-
-# Configuração dos horários no eixo horizontal.
-
-ax1.xaxis.set_major_locator(
-    mdates.HourLocator(interval=2)
-)
-
-ax1.xaxis.set_major_formatter(
-    mdates.DateFormatter("%H:%M")
-)
-
-ax2 = ax1.twinx()
-
-linha_potencia, = ax2.plot(
-    df_grafico_baixa["DEVICETIME"],
-    df_grafico_baixa["potencia_total_kw"],
-    label="Potência ativa total (kW)",
-    color="tab:orange",
-    linewidth=2
-)
-
-ax2.set_ylabel("Potência ativa (kW)")
-
-# Legenda conjunta dos dois eixos.
-
-ax1.legend(
-    handles=[linha_irradiancia, linha_potencia],
-    loc="upper left"
-)
-
-# Padronização das escalas dos eixos Y
-ax1.set_ylim(0, 3000)
-ax2.set_ylim(0, POTENCIA_NOMINAL_USINA_KW)
-
-# Padronização dos intervalos das marcações
-ax1.set_yticks(range(0, 3001, 500))
-ax2.set_yticks(
-    range(0, POTENCIA_NOMINAL_USINA_KW + 1, 500)
-)
-fig.tight_layout()
-
-# Nome do arquivo gerado dinamicamente conforme o dia analisado.
-
-nome_arquivo = (
-    f"03_irradiancia_potencia_"
-    f"{dia_baixa.strftime('%d-%m-%Y')}.png"
-)
-
-plt.savefig(
-    FIGURES_DIR / nome_arquivo,
-    dpi=300,
-    bbox_inches="tight"
-)
-
-plt.show()
-plt.close(fig)
-
-
-# Exportação dos dados utilizados na visualização.
-# Isso facilita a consulta e a documentação dos resultados.
-
-df_grafico_baixa.to_csv(
-    TABLES_DIR / "03_dados_grafico_irradiancia_potencia.csv",
-    index=False
-)
 
 # ============================================================
 # 1.6.5 - Gráfico complementar: Comparativo de irradiância
@@ -1587,13 +1551,13 @@ for ax1, dados, dia, titulo in graficos:
 
     ax2.set_ylabel("Potência ativa (kW)")
 
-     # Padronização dos eixos Y
+    # Padronização dos eixos Y
     ax1.set_ylim(0, 3000)
     ax2.set_ylim(0, POTENCIA_NOMINAL_USINA_KW)
 
     ax1.set_yticks(range(0, 3001, 500))
     ax2.set_yticks(
-    range(0, POTENCIA_NOMINAL_USINA_KW + 1, 500)
+        range(0, POTENCIA_NOMINAL_USINA_KW + 1, 500)
     )
 
     # Padronização do intervalo de horários
@@ -2064,3 +2028,42 @@ usina_grafico[["DATA", "energia_mwh"]].to_csv(
     TABLES_DIR / "05_dados_energia_diaria.csv",
     index=False
 )
+
+# ==================================================
+# 1.7 - FINALIZAÇÃO DA ANÁLISE EXPLORATÓRIA
+# ==================================================
+
+# Cálculo do tempo total de execução.
+
+tempo_execucao = perf_counter() - inicio_execucao
+
+minutos, segundos = divmod(tempo_execucao, 60)
+
+# Contagem dos arquivos disponíveis nos diretórios de saída.
+
+quantidade_figuras = len(list(FIGURES_DIR.glob("*.png")))
+quantidade_tabelas = len(list(TABLES_DIR.glob("*.csv")))
+
+# Resumo da execução.
+
+print("\n" + "=" * 60)
+print("FASE 1 - ANÁLISE EXPLORATÓRIA FINALIZADA")
+print("=" * 60)
+
+print("\nExecução concluída com sucesso!")
+
+print("Bases analisadas:", len(tabelas))
+print("Figuras disponíveis:", quantidade_figuras)
+print("Tabelas disponíveis:", quantidade_tabelas)
+
+print(
+    f"Tempo total de execução: "
+    f"{int(minutos)} min e {segundos:.2f} s"
+)
+
+print("\nDiretórios de saída:")
+print("Figuras:", FIGURES_DIR)
+print("Tabelas:", TABLES_DIR)
+
+print("\nPróxima fase: Tratamento e Limpeza dos Dados.")
+print("=" * 60)
