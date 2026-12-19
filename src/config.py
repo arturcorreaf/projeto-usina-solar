@@ -35,3 +35,7 @@ CODIGO_ERRO = 2147483647
 # Temperatura fisicamente impossível.
 # Provável código sentinela de 16 bits escalonado.
 TEMPERATURA_INVALIDA = 3276.7
+
+# Limite exploratório para análise de períodos
+# com maior incidência de irradiância solar.
+LIMIAR_IRRADIANCIA_WM2 = 200

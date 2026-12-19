@@ -16,7 +16,8 @@ from config import (
     INTERVALO_MINUTOS,
     REGISTROS_DIARIOS_ESPERADOS,
     CODIGO_ERRO,
-    TEMPERATURA_INVALIDA
+    TEMPERATURA_INVALIDA,
+    LIMIAR_IRRADIANCIA_WM2
 )
 
 # ==================================================
@@ -532,15 +533,15 @@ faixas = pd.cut(
     bins=[-float("inf"), 200, 400, 600, 800,
           1000, 1200, 1600, float("inf")],
     labels=[
-        "< 200",
-        "200 a 399",
-        "400 a 599",
-        "600 a 799",
-        "800 a 999",
-        "1000 a 1199",
-        "1200 a 1599",
-        "1600 ou mais"
-    ],
+    "< 200",
+    "200 a < 400",
+    "400 a < 600",
+    "600 a < 800",
+    "800 a < 1000",
+    "1000 a < 1200",
+    "1200 a < 1600",
+    ">= 1600"
+],
     right=False
 )
 
@@ -571,6 +572,19 @@ print(irradiancia_plano.skew())
 print("\nDistribuição por faixas:")
 print(distribuicao)
 
+# Exportação dos resultados para documentação.
+
+distribuicao.to_csv(
+    TABLES_DIR / "01_distribuicao_irradiancia.csv",
+    index_label="Faixa de irradiancia (W/m²)"
+)
+
+irradiancia_plano.describe().to_csv(
+    TABLES_DIR / "01_estatisticas_irradiancia.csv",
+    header=["Valor"],
+    index_label="Estatistica"
+)
+
 # Construção do histograma.
 
 plt.figure(figsize=(10, 6))
@@ -593,6 +607,90 @@ plt.savefig(
 )
 
 plt.show()
+plt.close()
+
+# --------------------------------------------------
+# 1.6.1.1 - Histograma complementar de irradiância
+# --------------------------------------------------
+
+# Seleção das medições com maior incidência solar.
+# O limite é exploratório e não representa uma
+# definição oficial de período diurno.
+# A base original permanece inalterada.
+
+irradiancia_filtrada = irradiancia_plano[
+    irradiancia_plano >= LIMIAR_IRRADIANCIA_WM2
+]
+
+# Verificação numérica do gráfico complementar.
+
+print("\n--- HISTOGRAMA COMPLEMENTAR DE IRRADIÂNCIA ---")
+
+print(
+    "Limite mínimo de irradiância:",
+    LIMIAR_IRRADIANCIA_WM2,
+    "W/m²"
+)
+
+print("Total de leituras disponíveis:", len(irradiancia_plano))
+
+print("Leituras selecionadas:", len(irradiancia_filtrada))
+
+print(
+    "Leituras abaixo do limite:",
+    len(irradiancia_plano) - len(irradiancia_filtrada)
+)
+
+print(
+    "Percentual de leituras selecionadas:",
+    round(
+        len(irradiancia_filtrada) /
+        len(irradiancia_plano) * 100, 2
+    ),
+    "%"
+)
+
+print("\nResumo estatístico:")
+print(irradiancia_filtrada.describe())
+
+print("\nAssimetria:")
+print(irradiancia_filtrada.skew())
+
+# Exportação das estatísticas complementares.
+
+irradiancia_filtrada.describe().to_csv(
+    TABLES_DIR / "01_estatisticas_irradiancia_filtrada.csv",
+    header=["Valor"],
+    index_label="Estatistica"
+)
+
+# Construção do histograma complementar.
+
+plt.figure(figsize=(10, 6))
+
+sns.histplot(
+    x=irradiancia_filtrada,
+    bins=30,
+    color="tab:blue"
+)
+
+plt.title(
+    "Distribuição da Irradiância no Plano dos Módulos\n"
+    f"Irradiância ≥ {LIMIAR_IRRADIANCIA_WM2} W/m²"
+)
+
+plt.xlabel("Irradiância (W/m²)")
+plt.ylabel("Frequência")
+
+plt.tight_layout()
+
+plt.savefig(
+    FIGURES_DIR / "01_histograma_irradiancia_filtrada.png",
+    dpi=300
+)
+
+plt.show()
+plt.close()
 
 # --------------------------------------------------
 # 1.6.2 - Preparação e diagnóstico dos dados
