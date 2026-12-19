@@ -105,15 +105,64 @@ Implementação e avaliação de modelos de classificação utilizando KNN e Ár
 ### Fase 7 — Avaliação e Veredito de Negócio
 Avaliação dos modelos, análise das matrizes de confusão, cálculo dos custos dos erros de classificação e escolha do modelo mais adequado para utilização na usina.
 
-## Resultados e Conclusões
+## Resumo Executivo
 
-Os resultados detalhados das análises, diagnósticos, modelos de Machine Learning e avaliações financeiras estão documentados no relatório técnico do projeto.
+### Fase 1 — Análise Exploratória (EDA)
+
+A análise dos dados da usina fotovoltaica referentes a outubro
+de 2026 permitiu identificar inconsistências na telemetria,
+diferenças de desempenho entre inversores e comportamentos
+operacionais que serão investigados nas próximas etapas.
+
+#### Principais resultados
+
+| Indicador | Resultado |
+| --- | ---: |
+| Inversores analisados | 20 |
+| Potência nominal AC da usina | 2.500 kW |
+| Energia total registrada no mês | 352,76 MWh |
+| Energia média diária | 11,38 MWh |
+| Maior produção diária (19/10) | 18,9692 MWh |
+| Menor produção diária (06/10) | 3,4101 MWh |
+| Cobertura temporal da estação meteorológica | 99,46% |
+| Disponibilidade de potência nos horários observados | 99,18% |
+
+#### Principais achados
+
+- Identificação de 1.175 registros duplicados, 11 colunas
+  completamente vazias e 13 colunas constantes.
+- Detecção de códigos de erro na potência ativa e valores
+  fisicamente impossíveis nas medições de temperatura.
+- Distribuição assimétrica da irradiância e presença de
+  picos extremos que necessitam de investigação.
+- Concentração de 67,17% das leituras de potência zerada
+  nos inversores `2093517_1_9_3` e `2093517_1_2_1`.
+- Menor potência média registrada no inversor
+  `2093517_1_10_3`, constituindo um indício a investigar.
+- Produção energética 17,15% inferior em 25/10 em relação
+  a 19/10, apesar da irradiação aproximadamente 0,69% superior.
+
+Os resultados obtidos orientam as decisões de tratamento,
+integração e análise de performance das próximas fases.
+As diferenças observadas ainda não constituem diagnósticos
+definitivos de falhas ou estimativas de energia perdida.
+
+### Resultados das próximas fases
+
+Os diagnósticos definitivos dos inversores, as estimativas
+de perdas energéticas e financeiras, a avaliação dos modelos
+de Machine Learning e a recomendação para utilização em
+produção serão incorporados conforme o avanço do projeto.
+
+### Relatório técnico
+
+As análises detalhadas, os gráficos, as tabelas, as
+justificativas metodológicas e as conclusões de cada fase
+estão disponíveis no relatório técnico.
 
 📄 **[Acessar o Relatório Técnico (report.md)](report.md)**
 
 O relatório será atualizado ao longo do desenvolvimento, reunindo os principais resultados de cada fase e as conclusões obtidas.
-
-Ao final do projeto, esta seção também apresentará um resumo executivo com as principais descobertas, perdas identificadas e o modelo recomendado para produção.
 
 ## Dicionário de Dados
 
