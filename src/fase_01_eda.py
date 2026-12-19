@@ -1935,13 +1935,22 @@ datas_faltantes = datas_esperadas.difference(
     usina_grafico["DATA"]
 )
 
+# Identificação de registros fora do período analisado.
+# Evita incluir energia de outros meses no total mensal.
+
+datas_fora_periodo = pd.DatetimeIndex(
+    usina_grafico["DATA"]
+).difference(datas_esperadas)
+
 print("\n--- VERIFICAÇÃO DA BASE DIÁRIA ---")
 
 print("Quantidade de registros:", len(usina_grafico))
 print("Datas duplicadas:", duplicatas_diarias)
 print("Datas faltantes:", len(datas_faltantes))
+print("Datas fora do período:", len(datas_fora_periodo))
 print("Primeira data:", usina_grafico["DATA"].min())
 print("Última data:", usina_grafico["DATA"].max())
+
 
 if len(datas_faltantes) > 0:
     print("Dias sem registros:", datas_faltantes)
@@ -1951,6 +1960,10 @@ if duplicatas_diarias > 0:
         "Existem datas duplicadas na base diária."
     )
 
+if len(datas_fora_periodo) > 0:
+    raise ValueError(
+        "Existem registros fora do período analisado."
+    )
 
 # Verificação da equivalência entre os três campos de energia.
 # Segundo o dicionário de dados, o SCADA repete o mesmo
@@ -2056,19 +2069,43 @@ print(
 )
 
 
-# Comparação da energia produzida nos dias de maior
-# e menor irradiação selecionados nos gráficos 2 e 3.
+## Comparação entre irradiação diária e energia produzida
+# nos dias selecionados e nos extremos de produção.
+#
+# A maior disponibilidade de recurso solar não implica
+# necessariamente a maior produção energética, pois
+# outros fatores podem influenciar o desempenho da usina.
 
-print("\n--- ENERGIA NOS DIAS SELECIONADOS ---")
+dias_comparacao = [
+    dia_alta,
+    dia_baixa,
+    dia_maior_energia["DATA"].date(),
+    dia_menor_energia["DATA"].date()
+]
 
-print(
-    usina_grafico[
-        usina_grafico["DATA"].dt.date.isin(
-            [dia_alta, dia_baixa]
-        )
-    ][["DATA", "energia_mwh"]].to_string(index=False)
+comparacao_energia = usina_grafico.loc[
+    usina_grafico["DATA"].dt.date.isin(dias_comparacao),
+    ["DATA", "DAILYIRRADIATION", "energia_mwh"]
+].copy()
+
+# Conversão da irradiação diária de Wh/m² para kWh/m².
+
+comparacao_energia["irradiacao_kwh_m2"] = (
+    comparacao_energia["DAILYIRRADIATION"] / 1000
 )
 
+comparacao_energia = comparacao_energia[
+    ["DATA", "irradiacao_kwh_m2", "energia_mwh"]
+]
+
+print("\n--- IRRADIAÇÃO E ENERGIA NOS DIAS SELECIONADOS ---")
+
+print(
+    comparacao_energia.round({
+        "irradiacao_kwh_m2": 4,
+        "energia_mwh": 4
+    }).to_string(index=False)
+)
 
 # Construção da série temporal de energia diária.
 
