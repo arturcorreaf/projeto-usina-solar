@@ -2,13 +2,15 @@
 
 Projeto avaliativo de **Machine Learning e Visão Computacional — SCTEC/SENAI 2026**.
 
+**Status do projeto:** Fases 1 e 2 concluídas. Próxima etapa: integração dos dados e Feature Engineering.
+
 ## Sobre o Projeto
 
 Este projeto tem como objetivo analisar a produção e a performance de uma usina solar fotovoltaica durante o mês de outubro de 2026, utilizando dados de telemetria provenientes de um sistema SCADA (*Supervisory Control and Data Acquisition*).
 
 A proposta consiste em desenvolver um pipeline completo de Ciência de Dados, desde a exploração e preparação dos dados até a implementação de modelos de Machine Learning, buscando identificar perdas de geração, diagnosticar problemas nos inversores e detectar automaticamente períodos de baixa performance.
 
-A análise será realizada sobre uma usina composta por 20 inversores string, com potência nominal de 125 kW cada e aproximadamente 3 MWp de módulos fotovoltaicos.
+A análise considera uma usina composta por 20 inversores string, com potência nominal de 125 kW cada (2.500 kW AC no total) e aproximadamente 3 MWp de módulos fotovoltaicos. A potência DC instalada de cada inversor será estimada na Fase 3.
 
 ### Objetivos
 
@@ -32,7 +34,7 @@ O projeto utiliza três arquivos CSV exportados do sistema SCADA da usina, ident
 
 **Período analisado:** 01/10/2026 a 31/10/2026.
 
-> Os arquivos de dados não são versionados neste repositório, conforme orientação do projeto avaliativo. O processamento e os resultados são gerados localmente.
+> Os CSVs originais e as bases processadas não são versionados neste repositório, conforme orientação do projeto avaliativo. As tabelas e figuras de evidências são geradas pelos scripts. Os arquivos originais são fornecidos pelo curso na pasta do projeto no Google Drive; o link de download não foi informado no enunciado disponível.
 
 ## Tecnologias e Bibliotecas
 
@@ -55,20 +57,24 @@ O projeto é desenvolvido em Python, utilizando as seguintes ferramentas:
 ```text
 projeto-usina-solar/
 ├── outputs/
-│   ├── figures/          # Gráficos gerados pelas análises
-│   └── tables/           # Tabelas e resultados exportados
+│   ├── figures/            # Gráficos gerados pelas análises
+│   └── tables/             # Tabelas e resultados exportados
 ├── src/
-│   ├── config.py         # Configurações gerais do projeto
-│   └── fase_01_eda.py    # Carga e análise exploratória
+│   ├── config.py           # Configurações gerais do projeto
+│   ├── fase_01_eda.py      # Carga e análise exploratória
+│   └── fase_02_data_prep.py # Tratamento e limpeza dos dados
 ├── .gitignore
 ├── README.md
 ├── report.md
 └── requirements.txt
 ```
 
-O diretório `data/raw/` deverá ser criado localmente para
-armazenar as bases de dados fornecidas pelo curso.
-Os dados originais não são versionados no GitHub.
+O diretório `data/` é utilizado localmente e não integra a estrutura versionada.
+
+- `data/raw/`: armazena os três CSVs originais fornecidos pelo curso.
+- `data/processed/`: criado automaticamente pela Fase 2 para armazenar os três CSVs tratados.
+
+Os arquivos originais permanecem inalterados.
 
 A estrutura será atualizada conforme a implementação
 das próximas fases do projeto.
@@ -81,7 +87,7 @@ A aplicação será desenvolvida em sete fases, seguindo o roteiro estabelecido 
 Carregamento das três bases de dados, análise estatística descritiva, identificação inicial de inconsistências e visualização das principais variáveis.
 
 ### Fase 2 — Tratamento e Limpeza (Data Prep)
-Identificação e tratamento de valores ausentes, duplicidades, leituras inválidas, sensores com valores travados e outliers.
+Remoção de colunas sem informação útil e duplicidades, conversão de datas, tratamento de leituras inválidas e ausentes, investigação de sensores travados e outliers, validação e exportação das bases tratadas.
 
 ### Fase 3 — Integração e Feature Engineering
 Integração das tabelas de telemetria e meteorologia, criação de novas variáveis e cálculo dos indicadores necessários para as etapas seguintes.
@@ -140,6 +146,61 @@ integração e análise de performance das próximas fases.
 As diferenças observadas ainda não constituem diagnósticos
 definitivos de falhas ou estimativas de energia perdida.
 
+### Fase 2 — Tratamento e Limpeza (Data Prep)
+
+A preparação dos dados tratou as inconsistências identificadas na análise
+exploratória, preservando os registros originais e os eventos físicos relevantes
+para a investigação de performance.
+
+#### Principais resultados
+
+| Indicador | Resultado |
+| --- | ---: |
+| Colunas removidas | 25 |
+| Duplicatas exatas removidas | 1.175 |
+| Valores inválidos de potência e temperatura neutralizados | 31 |
+| Leituras de irradiância noturna corrigidas para zero | 5.863 |
+| Sequências de valores repetidos investigadas | 1.060 |
+| Valores ausentes recuperados na etapa de imputação | 2.873 de 2.926 (98,19%) |
+| Potências ativas reconstruídas | 734 |
+| Tensões MPPT reconstruídas | 452 |
+| Picos suspeitos de irradiância neutralizados | 9 |
+| Valores ausentes restantes após todos os tratamentos | 62 |
+
+#### Principais decisões e achados
+
+- As leituras inválidas foram neutralizadas como nulos, evitando alterações
+  nas demais informações de cada registro.
+- A interpolação temporal foi restrita a lacunas curtas; a potência ativa
+  e a tensão MPPT foram reconstruídas com variáveis auxiliares, após validação
+  das estimativas.
+- Foram preservadas as sequências de potência no limite nominal e as leituras
+  zeradas coerentes com possíveis eventos operacionais. Foram identificadas
+  514 ocorrências de corrente e potências zeradas com irradiância no plano
+  igual ou superior a 200 W/m², antes das imputações.
+- A operação simultânea dos 20 inversores em 60 kW é um indício de limitação
+  sistêmica de geração, a ser investigado nas próximas fases.
+- Nove picos suspeitos de irradiância foram neutralizados após comparação com
+  outras medições. Os valores atípicos plausíveis foram preservados.
+- As ausências que não puderam ser recuperadas com justificativa suficiente
+  foram mantidas como nulos; quatro colunas booleanas registram a origem dos
+  valores reconstruídos, preenchidos ou neutralizados.
+
+#### Bases tratadas
+
+| Base | Dimensões finais | Valores ausentes |
+| --- | ---: | ---: |
+| Inversores | 90.540 × 27 | 22 |
+| Estação meteorológica | 8.880 × 11 | 40 |
+| Resumo diário da usina | 31 × 14 | 0 |
+
+As três bases foram validadas e exportadas sem duplicatas, chaves nulas
+ou registros fora do período analisado. A potência ativa disponível
+permanece entre 0 e 125 kW por inversor.
+
+As conclusões detalhadas, as regras de tratamento e as limitações estão
+documentadas no relatório técnico.
+
 ### Resultados das próximas fases
 
 Os diagnósticos definitivos dos inversores, as estimativas
@@ -159,19 +220,107 @@ O relatório será atualizado ao longo do desenvolvimento, reunindo os principai
 
 ## Dicionário de Dados
 
-O projeto utiliza variáveis provenientes das três bases SCADA, mantendo os nomes originais das colunas para facilitar a rastreabilidade dos dados.
+O dicionário abaixo reúne as variáveis SCADA preservadas nas bases tratadas,
+com suas descrições e unidades, conforme a seção 4 do enunciado do projeto.
+Os nomes originais, inclusive as grafias `VIELD` e `REACTVE`, foram mantidos
+para assegurar a rastreabilidade.
 
-O dicionário completo das variáveis utilizadas, incluindo suas descrições, unidades e as novas colunas calculadas durante o Feature Engineering, será atualizado conforme o desenvolvimento das fases.
+### Inversores
 
-Entre as principais variáveis derivadas estão:
+Base de origem: `inversores_5min_out2026.csv`.
 
-| Variável | Descrição |
-|---|---|
-| `potencia_instalada_kwp` | Potência instalada estimada de cada inversor. |
-| `potencia_ativa_kw` | Potência ativa convertida de W para kW. |
-| `pr_intervalo` | Performance Ratio calculado para cada intervalo. |
-| `baixa_performance` | Indicador binário de baixa performance (0 ou 1). |
-| `hora_decimal` | Horário da leitura convertido para formato decimal. |
+| Variável | Descrição | Unidade |
+| --- | --- | --- |
+| `PSKEY` | Identificador individual do inversor. | — |
+| `DEVICETIME` | Data e hora local da leitura, em intervalos de cinco minutos. | Data/hora |
+| `TODAYYIELD` | Energia acumulada no dia até o instante da leitura. | Wh |
+| `TOTALYIELD` | Energia acumulada desde a instalação do inversor. | Wh |
+| `TOTALONGRIDRUNNINGTIME` | Tempo acumulado de conexão à rede. | h |
+| `INTERNALAIRTEMPERATURE` | Temperatura interna do inversor. | °C |
+| `MPPT1VOLTAGE` | Tensão DC na entrada do MPPT. | V |
+| `MPPT1CURRENT` | Corrente DC na entrada do MPPT. | A |
+| `TOTALDCPOWER` | Potência DC recebida dos módulos. | W |
+| `ABLINEVOLTAGE`, `BCLINEVOLTAGE`, `CALINEVOLTAGE` | Tensões de linha da saída AC. | V |
+| `PHASEACURRENT`, `PHASEBCURRENT`, `PHASECCURRENT` | Correntes de fase da saída AC. | A |
+| `TOTALACTIVEPOWER` | Potência ativa entregue à rede. | W |
+| `TOTALREACTVEPOWER` | Potência reativa. | var |
+| `TOTALPOWERFACTOR` | Fator de potência. | Adimensional |
+| `GRIDFREQUENCY` | Frequência da rede elétrica. | Hz |
+| `TOTALAPPARENTPOWER` | Potência aparente. | VA |
+| `DAILYYIELDTHEORETICAL` | Energia teórica acumulada no dia até o instante. | Wh |
+| `CURRENTMONTHSYIELD` | Energia acumulada no mês. | Wh |
+| `NEGATIVEVOLTAGETOGROUND` | Tensão do polo negativo em relação à terra. | V |
+| `ARRAYINSULATIONRESISTANCE` | Resistência de isolamento do arranjo fotovoltaico. | kΩ |
+| `BUSVOLTAGE` | Tensão do barramento DC interno. | V |
+
+### Estação meteorológica
+
+Base de origem: `estacao_meteorologica_5min_out2026.csv`.
+
+| Variável | Descrição | Unidade |
+| --- | --- | --- |
+| `DEVICETIME` | Data e hora local da leitura meteorológica. | Data/hora |
+| `TRANSIENTHORIZONTALIRRADIATION` | Irradiância instantânea horizontal (GHI). | W/m² |
+| `DAILYHORIZONTALIRRADIATION` | Irradiação horizontal acumulada no dia. | Wh/m² |
+| `SLOPETRANSIENTIRRADIATION` | Irradiância instantânea no plano dos módulos (POA). | W/m² |
+| `SLOPEDAILYIRRADIATION` | Irradiação acumulada no dia no plano dos módulos. | Wh/m² |
+| `AMBIENTTEMPERATURE` | Temperatura ambiente. | °C |
+| `TEMPPVMODULE` | Temperatura na traseira do módulo de referência. | °C |
+| `WINDSPEED` | Velocidade do vento. | m/s |
+| `WINDSPEEDSCALE` | Intensidade do vento na escala Beaufort. | Escala de 0 a 12 |
+
+### Resumo diário da usina
+
+Base de origem: `usina_diario_out2026.csv`.
+
+| Variável | Descrição | Unidade |
+| --- | --- | --- |
+| `DATA` | Data do resumo diário. | Data |
+| `DAILYYIELDOFPLANT`, `DAILYVIELDBYINVERTER`, `DAILYLOADCONSUMPTION` | Energia diária produzida pela usina, repetida pelo SCADA nos três campos. | Wh |
+| `PLANTTOTALVIELD`, `INVERTERTOTALVIELD`, `TOTALLOADCONSUMPTION` | Energia acumulada desde a instalação, ao fim do dia. | Wh |
+| `DAILYIRRADIATION` | Irradiação diária no plano dos módulos. | Wh/m² |
+| `DAILYVIELDTH` | Energia teórica diária da usina. | Wh |
+| `PLANTPR`, `INVERTERPR` | Performance Ratio diário calculado pelo SCADA. | Razão (0 a 1) |
+| `PLANTEQUIVALENTHOURS`, `DAILYEQUIVALENTHOURSOFINVERTER` | Horas equivalentes de geração (energia ÷ potência instalada). | kWh/kWp |
+| `PLANTAMBIENTTEMPERATURE` | Temperatura ambiente média no período diurno. | °C |
+
+As datas foram convertidas para o tipo temporal e exportadas em formato ISO
+(`AAAA-MM-DD HH:MM:SS`). As unidades originais foram preservadas nas bases
+tratadas; conversões para visualizações não alteram essas unidades.
+A relação das 25 colunas removidas e seus motivos encontra-se em
+[Colunas removidas na Fase 2](outputs/tables/fase_02_colunas_removidas.csv).
+
+### Colunas de rastreabilidade — Fase 2
+
+Estas quatro variáveis foram efetivamente criadas durante a preparação dos dados.
+
+| Variável | Base | Descrição | Tipo |
+| --- | --- | --- | --- |
+| `potencia_reconstruida` | Inversores | Indica potência ativa ausente recuperada pela variação do contador `TODAYYIELD` no intervalo anterior. | Booleano |
+| `tensao_mppt_reconstruida` | Inversores | Indica tensão MPPT ausente recuperada a partir de `BUSVOLTAGE` no mesmo instante. | Booleano |
+| `irradiancia_plano_preenchida` | Estação meteorológica | Indica irradiância ausente preenchida com zero na janela noturna ou por interpolação restrita; não marca os resíduos noturnos já medidos que foram corrigidos. | Booleano |
+| `irradiancia_pico_suspeito` | Estação meteorológica | Indica leitura de irradiância no plano neutralizada como nulo após a investigação de um pico suspeito. | Booleano |
+
+Nessas colunas, `True` indica a aplicação do tratamento específico, e `False`
+indica que esse tratamento não foi aplicado. Os indicadores permitem distinguir
+medições observadas de valores reconstruídos ou tratados nas análises posteriores.
+Na modelagem, será avaliado o risco de vazamento de dados associado às variáveis
+auxiliares utilizadas na reconstrução.
+
+### Colunas calculadas obrigatórias — previstas para a Fase 3
+
+As variáveis a seguir estão previstas na seção 4.4 do enunciado e ainda não foram
+implementadas nas bases tratadas da Fase 2.
+
+| Variável | Descrição e cálculo previsto | Unidade |
+| --- | --- | --- |
+| `potencia_instalada_kwp` | Capacidade DC estimada por inversor: mediana de `DAILYYIELDTHEORETICAL / SLOPEDAILYIRRADIATION`, utilizando leituras com irradiação acumulada acima de 500 Wh/m². | kWp |
+| `potencia_ativa_kw` | Potência ativa convertida de W para kW pela divisão por 1.000. | kW |
+| `pr_intervalo` | Razão entre potência ativa em kW e potência esperada pela capacidade DC e irradiância (kWp × POA / 1.000), quando POA ≥ 200 W/m² e os dados necessários forem válidos. | Razão adimensional |
+| `baixa_performance` | Indicador binário: 1 quando o PR válido for inferior a 0,70; 0 nos demais casos com PR válido. Registros sem PR válido não devem receber automaticamente a classe normal. | 0 ou 1 |
+| `hora_decimal` | Horário da leitura em horas decimais (hora + minuto / 60). | h |
+
+O dicionário será atualizado conforme a implementação e a validação das próximas fases.
 
 ## Premissas Financeiras
 
@@ -222,12 +371,30 @@ Os comandos devem ser executados a partir da raiz do repositório.
 | Fase | Comando |
 |---|---|
 | Fase 1 - Análise Exploratória | `python src/fase_01_eda.py` |
+| Fase 2 - Tratamento e Limpeza | `python src/fase_02_data_prep.py` |
 
-Os resultados são exportados automaticamente para os
-diretórios `outputs/figures/` e `outputs/tables/`.
+Execute as fases na ordem apresentada. A Fase 2 carrega os CSVs originais
+de `data/raw/` e não depende dos arquivos exportados pela EDA.
 
-Para executar a análise sem abrir as janelas dos gráficos,
-altere `EXIBIR_FIGURAS` para `False` no arquivo `src/config.py`.
+Os resultados são exportados automaticamente para os diretórios
+`outputs/figures/` e `outputs/tables/`. Após executar as duas fases em
+diretórios de saída sem arquivos de outras fases, são geradas 10 figuras e
+31 tabelas de evidências (7 figuras e 22 tabelas da Fase 1; 3 figuras e
+9 tabelas da Fase 2).
+
+A Fase 2 cria também os seguintes arquivos em `data/processed/`:
+
+- `inversores_5min_tratados.csv`
+- `estacao_meteorologica_5min_tratada.csv`
+- `usina_diario_tratada.csv`
+
+As bases processadas serão utilizadas nas próximas etapas de integração e
+análise. Os arquivos CSV exportados utilizam UTF-8 com BOM, separador por
+vírgula e ponto decimal.
+
+Para controlar a exibição dos gráficos, configure `EXIBIR_FIGURAS` em
+`src/config.py`: `True` abre as janelas e `False` executa sem exibi-las.
+As figuras são exportadas em ambos os casos.
 
 As instruções serão atualizadas conforme a implementação
 das próximas fases.
