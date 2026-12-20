@@ -11,7 +11,9 @@ import pandas as pd
 
 from config import (
     RAW_DIR,
-    PROCESSED_DIR
+    PROCESSED_DIR,
+    CODIGO_ERRO,
+    TEMPERATURA_INVALIDA
 )
 
 # ==================================================
@@ -257,4 +259,69 @@ df_usina = remover_duplicidades(
     df_usina,
     "Resumo diário da usina",
     ["DATA"]
+)
+
+# ==================================================
+# 2.5 - TRATAMENTO DE LEITURAS INVÁLIDAS
+# ==================================================
+
+# --------------------------------------------------
+# 2.5.1 - Códigos de erro e valores impossíveis
+# --------------------------------------------------
+
+# O valor 2147483647 corresponde ao maior número inteiro
+# sinalizado de 32 bits e é incompatível com a potência
+# nominal dos inversores.
+#
+# A temperatura de 3276.7 °C é fisicamente incompatível
+# com a operação da usina e pode representar um código
+# sentinela de 16 bits escalonado.
+#
+# Essas ocorrências são substituídas por NaN, preservando
+# as demais informações presentes em cada registro.
+# O tratamento dos nulos será realizado posteriormente.
+
+
+def neutralizar_valor_invalido(df, coluna, valor_invalido):
+
+    nulos_antes = df[coluna].isna().sum()
+
+    mascara = df[coluna] == valor_invalido
+
+    ocorrencias = mascara.sum()
+
+    df[coluna] = df[coluna].mask(mascara)
+
+    nulos_depois = df[coluna].isna().sum()
+
+    print(f"\nVariável: {coluna}")
+    print("Valor inválido:", valor_invalido)
+    print("Ocorrências neutralizadas:", ocorrencias)
+    print("Nulos antes:", nulos_antes)
+    print("Nulos depois:", nulos_depois)
+
+    print(
+        "Ocorrências restantes:",
+        (df[coluna] == valor_invalido).sum()
+    )
+
+
+print("\n--- TRATAMENTO DE VALORES INVÁLIDOS ---")
+
+neutralizar_valor_invalido(
+    df_inversores,
+    "TOTALACTIVEPOWER",
+    CODIGO_ERRO
+)
+
+neutralizar_valor_invalido(
+    df_inversores,
+    "INTERNALAIRTEMPERATURE",
+    TEMPERATURA_INVALIDA
+)
+
+neutralizar_valor_invalido(
+    df_estacao,
+    "AMBIENTTEMPERATURE",
+    TEMPERATURA_INVALIDA
 )
