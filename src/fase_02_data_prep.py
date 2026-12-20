@@ -15,7 +15,8 @@ from config import (
     CODIGO_ERRO,
     TEMPERATURA_INVALIDA,
     INTERVALO_MINUTOS,
-    LIMIAR_IRRADIANCIA_WM2
+    LIMIAR_IRRADIANCIA_WM2,
+    POTENCIA_NOMINAL_INVERSOR_KW
 )
 
 # ==================================================
@@ -659,4 +660,586 @@ print("\n--- SIMULTANEIDADE DA POTÊNCIA DE 60 kW ---")
 
 print(
     simultaneidade_60kw.head(10).to_string()
+)
+
+# Decisão sobre as sequências de valores repetidos:
+#
+# Foram identificadas 1060 sequências com pelo menos
+# 12 leituras consecutivas iguais.
+#
+# A resistência de isolamento permaneceu constante em
+# 19 dos 20 inversores. Entretanto, não existem evidências
+# suficientes para confirmar falha de medição.
+#
+# As sequências de potência ativa em 125 kW são compatíveis
+# com a limitação pela potência nominal dos inversores
+# (clipping).
+#
+# A operação simultânea dos 20 inversores em 60 kW
+# indica uma possível limitação sistêmica da geração.
+#
+# Das 803 leituras de corrente zerada, 798 apresentaram
+# também potência ativa e DC zeradas. Em 514 dessas
+# ocorrências, a irradiância era igual ou superior a 200 W/m².
+#
+# A coerência entre as variáveis sugere eventos operacionais
+# que deverão ser investigados nas próximas fases.
+#
+# Portanto, nenhuma leitura será removida ou substituída
+# exclusivamente por apresentar valores repetidos.
+# A remoção poderia ocultar eventos reais de perda de geração.
+
+# ==================================================
+# 2.6 - TRATAMENTO DOS VALORES AUSENTES
+# ==================================================
+
+# --------------------------------------------------
+# 2.6.1 - Diagnóstico dos valores ausentes
+# --------------------------------------------------
+
+# O diagnóstico é realizado novamente após a remoção
+# de duplicidades e a neutralização dos valores inválidos.
+# São exibidas somente as colunas com valores ausentes,
+# permitindo definir uma estratégia para cada variável.
+
+tabelas = {
+    "Inversores": df_inversores,
+    "Estação meteorológica": df_estacao,
+    "Resumo diário da usina": df_usina
+}
+
+for nome, df in tabelas.items():
+
+    resumo_nulos = pd.DataFrame({
+        "Quantidade": df.isna().sum(),
+        "Percentual (%)": (
+            df.isna().mean() * 100
+        ).round(4)
+    })
+
+    resumo_nulos = resumo_nulos[
+        resumo_nulos["Quantidade"] > 0
+    ].sort_values("Quantidade", ascending=False)
+
+    print(f"\n--- VALORES AUSENTES: {nome} ---")
+
+    if resumo_nulos.empty:
+        print("Nenhum valor ausente encontrado.")
+    else:
+        print(resumo_nulos)
+        print("\nTotal de valores ausentes:",
+              resumo_nulos["Quantidade"].sum())
+
+    print(
+        "Registros com pelo menos um valor ausente:",
+        df.isna().any(axis=1).sum()
+    )
+
+# --------------------------------------------------
+# 2.6.2 - Preenchimento da irradiância noturna
+# --------------------------------------------------
+
+# Durante a janela noturna validada anteriormente,
+# não há incidência de radiação solar.
+# Portanto, os valores ausentes de irradiância nessa
+# janela podem ser preenchidos com zero.
+
+mascara_nulos_noturnos = (
+    mascara_noturna &
+    df_estacao["SLOPETRANSIENTIRRADIATION"].isna()
+)
+
+quantidade_preenchida = mascara_nulos_noturnos.sum()
+
+df_estacao.loc[
+    mascara_nulos_noturnos,
+    "SLOPETRANSIENTIRRADIATION"
+] = 0.0
+
+print("\n--- PREENCHIMENTO DA IRRADIÂNCIA NOTURNA ---")
+
+print("Valores preenchidos:", quantidade_preenchida)
+
+print(
+    "Valores ausentes restantes:",
+    df_estacao["SLOPETRANSIENTIRRADIATION"].isna().sum()
+)
+
+# --------------------------------------------------
+# 2.6.3 - Interpolação temporal
+# --------------------------------------------------
+
+# A interpolação linear é adequada para variáveis
+# que apresentam continuidade temporal, como temperaturas.
+#
+# O preenchimento é realizado separadamente por equipamento
+# e por segmentos contínuos de 5 minutos, evitando estimativas
+# através de interrupções na coleta.
+#
+# São preenchidas somente lacunas curtas, delimitadas
+# por leituras válidas antes e depois.
+
+
+def interpolar_lacunas(df, coluna, limite=3):
+
+    nulos_antes = df[coluna].isna().sum()
+
+    # Cada inversor é tratado individualmente.
+    # A estação meteorológica possui um único equipamento.
+    grupos = (
+        df.groupby("PSKEY")
+        if "PSKEY" in df.columns
+        else [(None, df)]
+    )
+
+    for _, grupo in grupos:
+
+        grupo = grupo.sort_values("DEVICETIME")
+
+        # Identificação de interrupções na coleta.
+        segmentos = (
+            grupo["DEVICETIME"].diff()
+            .ne(pd.Timedelta(minutes=INTERVALO_MINUTOS))
+            .cumsum()
+        )
+
+        for _, segmento in grupo.groupby(segmentos):
+
+            valores = segmento[coluna]
+
+            ausentes = valores.isna()
+
+            # Identificação do tamanho de cada sequência
+            # consecutiva de valores ausentes.
+            sequencias = ausentes.ne(ausentes.shift()).cumsum()
+
+            tamanho_lacunas = (
+                ausentes.groupby(sequencias).transform("sum")
+            )
+
+            # Seleciona somente lacunas dentro do limite.
+            mascara = ausentes & (tamanho_lacunas <= limite)
+
+            interpolados = valores.interpolate(
+                method="linear",
+                limit_area="inside"
+            )
+
+            df.loc[valores.index[mascara], coluna] = (
+                interpolados.loc[mascara]
+            )
+
+    nulos_depois = df[coluna].isna().sum()
+
+    print(f"\nVariável: {coluna}")
+    print("Nulos antes:", nulos_antes)
+    print("Valores preenchidos:", nulos_antes - nulos_depois)
+    print("Nulos restantes:", nulos_depois)
+
+
+print("\n--- INTERPOLAÇÃO TEMPORAL ---")
+
+# Temperaturas apresentam continuidade temporal.
+# Permitimos até três leituras consecutivas ausentes,
+# equivalentes a 15 minutos de medições faltantes.
+
+interpolar_lacunas(
+    df_inversores,
+    "INTERNALAIRTEMPERATURE",
+    limite=3
+)
+
+interpolar_lacunas(
+    df_estacao,
+    "TEMPPVMODULE",
+    limite=3
+)
+
+interpolar_lacunas(
+    df_estacao,
+    "AMBIENTTEMPERATURE",
+    limite=3
+)
+
+# A velocidade do vento apresenta variações mais rápidas.
+# Por isso, adotamos um limite mais conservador,
+# preenchendo somente leituras ausentes isoladas.
+
+interpolar_lacunas(
+    df_estacao,
+    "WINDSPEED",
+    limite=1
+)
+
+# --------------------------------------------------
+# 2.6.4 - Reconstrução da potência ativa
+# --------------------------------------------------
+
+# A potência pode ser estimada pela diferença entre
+# leituras consecutivas da energia diária acumulada.
+#
+# Antes do preenchimento, avaliamos a correspondência
+# entre a potência estimada e a potência registrada.
+#
+# A reconstrução respeita o equipamento, o dia e
+# o intervalo de 5 minutos entre as medições.
+
+df_diagnostico_potencia = df_inversores[
+    ["PSKEY", "DEVICETIME", "TODAYYIELD", "TOTALACTIVEPOWER"]
+].copy()
+
+df_diagnostico_potencia = (
+    df_diagnostico_potencia
+    .sort_values(["PSKEY", "DEVICETIME"])
+)
+
+df_diagnostico_potencia["DATA_ANALISE"] = (
+    df_diagnostico_potencia["DEVICETIME"].dt.date
+)
+
+grupos = df_diagnostico_potencia.groupby(
+    ["PSKEY", "DATA_ANALISE"]
+)
+
+intervalo_horas = INTERVALO_MINUTOS / 60
+
+# Estimativa utilizando a leitura anterior de energia.
+
+energia_anterior = grupos["TODAYYIELD"].shift(1)
+
+intervalo_anterior = (
+    df_diagnostico_potencia["DEVICETIME"] -
+    grupos["DEVICETIME"].shift(1)
+)
+
+df_diagnostico_potencia["potencia_estimada_anterior"] = (
+    (
+        df_diagnostico_potencia["TODAYYIELD"] -
+        energia_anterior
+    ) / intervalo_horas
+).where(
+    intervalo_anterior ==
+    pd.Timedelta(minutes=INTERVALO_MINUTOS)
+)
+
+# Estimativa utilizando a leitura seguinte de energia.
+
+energia_seguinte = grupos["TODAYYIELD"].shift(-1)
+
+intervalo_seguinte = (
+    grupos["DEVICETIME"].shift(-1) -
+    df_diagnostico_potencia["DEVICETIME"]
+)
+
+df_diagnostico_potencia["potencia_estimada_seguinte"] = (
+    (
+        energia_seguinte -
+        df_diagnostico_potencia["TODAYYIELD"]
+    ) / intervalo_horas
+).where(
+    intervalo_seguinte ==
+    pd.Timedelta(minutes=INTERVALO_MINUTOS)
+)
+
+# Comparamos as duas estratégias nos mesmos registros,
+# utilizando somente horários com potência conhecida
+# e ambas as estimativas disponíveis.
+
+comparacao = df_diagnostico_potencia.dropna(
+    subset=[
+        "TOTALACTIVEPOWER",
+        "potencia_estimada_anterior",
+        "potencia_estimada_seguinte"
+    ]
+)
+
+print("\n--- VALIDAÇÃO DA RECONSTRUÇÃO DA POTÊNCIA ---")
+print("Registros utilizados na comparação:", len(comparacao))
+
+for coluna in [
+    "potencia_estimada_anterior",
+    "potencia_estimada_seguinte"
+]:
+
+    erro = (
+        comparacao[coluna] -
+        comparacao["TOTALACTIVEPOWER"]
+    )
+
+    print(f"\nEstratégia: {coluna}")
+
+    print("Erro absoluto médio (W):",
+          round(erro.abs().mean(), 2))
+
+    print("Erro absoluto mediano (W):",
+          round(erro.abs().median(), 2))
+
+    print("Erro médio (W):",
+          round(erro.mean(), 2))
+
+    print("Correlação:",
+          round(
+              comparacao[coluna].corr(
+                  comparacao["TOTALACTIVEPOWER"]
+              ), 4
+          ))
+
+# A estratégia baseada na leitura anterior apresentou
+# erro absoluto médio de 384,44 W e correlação de 0,9999,
+# considerando 88531 registros avaliados.
+#
+# Por apresentar menor erro e utilizar somente a energia
+# atual e anterior, foi selecionada para a reconstrução.
+#
+# Somente estimativas fisicamente compatíveis com a
+# potência nominal dos inversores serão utilizadas.
+
+potencia_nominal_w = POTENCIA_NOMINAL_INVERSOR_KW * 1000
+
+potencia_estimada = (
+    df_diagnostico_potencia["potencia_estimada_anterior"]
+    .reindex(df_inversores.index)
+)
+
+nulos_antes = df_inversores["TOTALACTIVEPOWER"].isna()
+
+# A validação identificou estimativas de 126000 W
+# em 839 registros cuja potência medida era de 125000 W.
+#
+# Esse comportamento é compatível com o arredondamento
+# da energia acumulada. Por isso, aceitamos também essa
+# estimativa específica, limitando-a à potência nominal.
+
+mascara_reconstrucao = (
+    nulos_antes &
+    potencia_estimada.notna() &
+    (
+        potencia_estimada.between(0, potencia_nominal_w) |
+        (potencia_estimada == 126000)
+    )
+)
+
+# Identificação dos registros reconstruídos para
+# garantir a rastreabilidade dos dados preparados.
+
+df_inversores["potencia_reconstruida"] = mascara_reconstrucao
+
+# Preenchimento somente das leituras ausentes.
+
+df_inversores.loc[
+    mascara_reconstrucao,
+    "TOTALACTIVEPOWER"
+] = potencia_estimada.loc[mascara_reconstrucao].clip(
+    upper=potencia_nominal_w
+)
+
+
+# Verificação dos resultados da reconstrução.
+
+print("\n--- RECONSTRUÇÃO DA POTÊNCIA ATIVA ---")
+
+print("Nulos antes:", nulos_antes.sum())
+
+print(
+    "Valores reconstruídos:",
+    mascara_reconstrucao.sum()
+)
+
+print(
+    "Nulos restantes:",
+    df_inversores["TOTALACTIVEPOWER"].isna().sum()
+)
+
+print(
+    "Estimativas indisponíveis:",
+    (nulos_antes & potencia_estimada.isna()).sum()
+)
+
+print(
+    "Estimativas negativas:",
+    (nulos_antes & (potencia_estimada < 0)).sum()
+)
+
+print(
+    "Estimativas acima da potência nominal:",
+    (nulos_antes & (potencia_estimada > potencia_nominal_w)).sum()
+)
+
+print("\nEstatísticas das potências reconstruídas (W):")
+
+print(
+    df_inversores.loc[
+        mascara_reconstrucao,
+        "TOTALACTIVEPOWER"
+    ].describe().round(2)
+)
+
+print(
+    "Estimativas limitadas à potência nominal:",
+    (
+        mascara_reconstrucao &
+        (potencia_estimada > potencia_nominal_w)
+    ).sum()
+)
+
+# Investigação das estimativas acima da potência nominal.
+# O arredondamento da energia acumulada pode produzir
+# pequenas diferenças na potência reconstruída.
+
+print("\n--- ESTIMATIVAS ACIMA DA POTÊNCIA NOMINAL ---")
+
+print(
+    potencia_estimada[
+        nulos_antes & (potencia_estimada > potencia_nominal_w)
+    ].value_counts().sort_index()
+)
+
+# Verificação do mesmo comportamento em registros
+# cuja potência original era conhecida.
+
+print("\nEstimativas nos registros originalmente em 125 kW:")
+
+print(
+    potencia_estimada[
+        (~nulos_antes) &
+        (df_inversores["TOTALACTIVEPOWER"] == potencia_nominal_w)
+    ].value_counts().sort_index()
+)
+
+# --------------------------------------------------
+# 2.6.5 - Tratamento da tensão MPPT
+# --------------------------------------------------
+
+# A análise exploratória identificou estatísticas
+# semelhantes entre MPPT1VOLTAGE e BUSVOLTAGE.
+#
+# Avaliamos a relação entre as duas variáveis antes
+# de utilizar a tensão do barramento DC como possível
+# estimativa das leituras ausentes de tensão MPPT.
+
+comparacao_tensao = df_inversores[
+    ["MPPT1VOLTAGE", "BUSVOLTAGE"]
+].dropna()
+
+erro_tensao = (
+    comparacao_tensao["BUSVOLTAGE"] -
+    comparacao_tensao["MPPT1VOLTAGE"]
+)
+
+print("\n--- VALIDAÇÃO DA RECONSTRUÇÃO DA TENSÃO MPPT ---")
+
+print("Registros avaliados:", len(comparacao_tensao))
+
+print(
+    "Correlação:",
+    round(
+        comparacao_tensao["MPPT1VOLTAGE"].corr(
+            comparacao_tensao["BUSVOLTAGE"]
+        ), 4
+    )
+)
+
+print(
+    "Erro absoluto médio (V):",
+    round(erro_tensao.abs().mean(), 4)
+)
+
+print(
+    "Erro absoluto mediano (V):",
+    round(erro_tensao.abs().median(), 4)
+)
+
+print(
+    "Erro médio (V):",
+    round(erro_tensao.mean(), 4)
+)
+
+print("\nDistribuição do erro absoluto (V):")
+
+print(
+    erro_tensao.abs().describe(
+        percentiles=[0.5, 0.95, 0.99]
+    ).round(4)
+)
+
+# Verificação de divergências em condições de tensão zero.
+
+print(
+    "\nMPPT zerada com barramento positivo:",
+    (
+        (comparacao_tensao["MPPT1VOLTAGE"] == 0) &
+        (comparacao_tensao["BUSVOLTAGE"] > 0)
+    ).sum()
+)
+
+print(
+    "Barramento zerado com MPPT positiva:",
+    (
+        (comparacao_tensao["BUSVOLTAGE"] == 0) &
+        (comparacao_tensao["MPPT1VOLTAGE"] > 0)
+    ).sum()
+)
+
+# Verificação da disponibilidade da variável auxiliar
+# nos registros com tensão MPPT ausente.
+
+mppt_ausente = df_inversores[
+    df_inversores["MPPT1VOLTAGE"].isna()
+]
+
+print("\n--- POSSIBILIDADE DE RECONSTRUÇÃO ---")
+
+print("Tensões MPPT ausentes:", len(mppt_ausente))
+
+print(
+    "Valores de BUSVOLTAGE disponíveis:",
+    mppt_ausente["BUSVOLTAGE"].count()
+)
+
+print(
+    "Valores de BUSVOLTAGE zerados:",
+    (mppt_ausente["BUSVOLTAGE"] == 0).sum()
+)
+
+# A validação em 90088 registros apresentou correlação
+# de 0,9999 e erro absoluto médio de apenas 0,1988 V.
+#
+# Assim, a tensão do barramento DC será utilizada
+# como estimativa das leituras ausentes de tensão MPPT.
+#
+# Somente os valores ausentes serão preenchidos,
+# preservando inclusive as leituras zeradas originais,
+# que podem representar eventos operacionais reais.
+
+nulos_mppt_antes = df_inversores["MPPT1VOLTAGE"].isna().sum()
+
+mascara_mppt = (
+    df_inversores["MPPT1VOLTAGE"].isna() &
+    df_inversores["BUSVOLTAGE"].notna() &
+    (df_inversores["BUSVOLTAGE"] >= 0)
+)
+
+# Identificação das leituras reconstruídas.
+
+df_inversores["tensao_mppt_reconstruida"] = mascara_mppt
+
+# Preenchimento a partir da tensão do barramento DC.
+
+df_inversores.loc[
+    mascara_mppt,
+    "MPPT1VOLTAGE"
+] = df_inversores.loc[
+    mascara_mppt,
+    "BUSVOLTAGE"
+]
+
+print("\n--- RECONSTRUÇÃO DA TENSÃO MPPT ---")
+
+print("Nulos antes:", nulos_mppt_antes)
+
+print("Valores reconstruídos:", mascara_mppt.sum())
+
+print(
+    "Nulos restantes:",
+    df_inversores["MPPT1VOLTAGE"].isna().sum()
 )
