@@ -34,6 +34,9 @@ from config import (
     FATOR_IQR,
     LIMIAR_PICO_IRRADIANCIA_WM2,
     FATOR_DISCREPANCIA_PICO,
+    DATA_INICIO,
+    DATA_FIM,
+    QUANTIDADE_INVERSORES,
 )
 
 # Os diretórios são criados antes das primeiras exportações.
@@ -298,6 +301,15 @@ df_usina = remover_duplicidades(
     "Resumo diário da usina",
     ["DATA"]
 )
+
+# Armazenamento da quantidade de registros após a remoção
+# de duplicidades para validação ao final da preparação.
+
+registros_apos_deduplicacao = {
+    "Inversores": len(df_inversores),
+    "Estação meteorológica": len(df_estacao),
+    "Resumo diário da usina": len(df_usina)
+}
 
 # ==================================================
 # 2.5 - TRATAMENTO DE LEITURAS INVÁLIDAS
@@ -1979,3 +1991,194 @@ print(
 # Os eventos operacionais plausíveis foram preservados,
 # pois sua exclusão poderia ocultar problemas reais
 # de desempenho da usina.
+
+# ==================================================
+# 2.8 - VALIDAÇÃO FINAL E EXPORTAÇÃO DAS BASES
+# ==================================================
+
+# --------------------------------------------------
+# 2.8.1 - Validação final das bases tratadas
+# --------------------------------------------------
+
+# As verificações garantem a integridade temporal,
+# a unicidade das chaves e a preservação dos registros
+# durante os tratamentos realizados.
+
+bases_finais = [
+    (
+        "Inversores",
+        df_inversores,
+        ["PSKEY", "DEVICETIME"],
+        "DEVICETIME"
+    ),
+    (
+        "Estação meteorológica",
+        df_estacao,
+        ["DEVICETIME"],
+        "DEVICETIME"
+    ),
+    (
+        "Resumo diário da usina",
+        df_usina,
+        ["DATA"],
+        "DATA"
+    )
+]
+
+inicio_periodo = pd.Timestamp(DATA_INICIO)
+
+fim_periodo = (
+    pd.Timestamp(DATA_FIM) + pd.Timedelta(days=1)
+)
+
+resultados_validacao = []
+
+for nome, df, chaves, coluna_data in bases_finais:
+
+    chaves_nulas = df[chaves].isna().any(axis=1).sum()
+    duplicatas = df.duplicated(subset=chaves).sum()
+
+    ordenacao_correta = df[coluna_data].is_monotonic_increasing
+
+    registros_fora_periodo = (
+        ~df[coluna_data].between(
+            inicio_periodo,
+            fim_periodo,
+            inclusive="left"
+        )
+    ).sum()
+
+    registros_preservados = (
+        len(df) == registros_apos_deduplicacao[nome]
+    )
+
+    if (
+        chaves_nulas > 0 or
+        duplicatas > 0 or
+        not ordenacao_correta or
+        registros_fora_periodo > 0 or
+        not registros_preservados
+    ):
+        raise ValueError(
+            f"Falha na validação final da base: {nome}."
+        )
+
+    resultados_validacao.append({
+        "Base": nome,
+        "Registros": len(df),
+        "Colunas": df.shape[1],
+        "Chaves nulas": chaves_nulas,
+        "Duplicatas": duplicatas,
+        "Fora do período": registros_fora_periodo,
+        "Ordem cronológica": ordenacao_correta,
+        "Registros preservados": registros_preservados,
+        "Valores ausentes": df.isna().sum().sum()
+    })
+
+
+# Validação da quantidade de equipamentos.
+
+quantidade_inversores = df_inversores["PSKEY"].nunique()
+
+if quantidade_inversores != QUANTIDADE_INVERSORES:
+    raise ValueError("Quantidade inesperada de inversores.")
+
+
+# Verificação dos códigos de erro anteriormente tratados.
+
+ocorrencias_invalidas = (
+    (df_inversores["TOTALACTIVEPOWER"] == CODIGO_ERRO).sum() +
+    (
+        df_inversores["INTERNALAIRTEMPERATURE"] ==
+        TEMPERATURA_INVALIDA
+    ).sum() +
+    (
+        df_estacao["AMBIENTTEMPERATURE"] ==
+        TEMPERATURA_INVALIDA
+    ).sum()
+)
+
+if ocorrencias_invalidas > 0:
+    raise ValueError("Foram encontrados valores inválidos remanescentes.")
+
+
+# Verificação dos limites da potência ativa.
+# Os valores ausentes são desconsiderados nesta verificação.
+
+potencias_validas = df_inversores["TOTALACTIVEPOWER"].dropna()
+
+potencias_fora_limite = (
+    ~potencias_validas.between(
+        0,
+        POTENCIA_NOMINAL_INVERSOR_KW * 1000
+    )
+).sum()
+
+if potencias_fora_limite > 0:
+    raise ValueError("Foram encontradas potências fora dos limites.")
+
+
+# Consolidação dos resultados da validação.
+
+df_validacao_final = pd.DataFrame(resultados_validacao)
+
+print("\n--- VALIDAÇÃO FINAL DAS BASES ---")
+print(df_validacao_final.to_string(index=False))
+
+print("\nQuantidade de inversores:", quantidade_inversores)
+print("Códigos de erro restantes:", ocorrencias_invalidas)
+print("Potências fora dos limites:", potencias_fora_limite)
+
+print(
+    "Total de valores ausentes:",
+    df_validacao_final["Valores ausentes"].sum()
+)
+
+df_validacao_final.to_csv(
+    TABLES_DIR / "fase_02_validacao_final.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# --------------------------------------------------
+# 2.8.2 - Exportação das bases tratadas
+# --------------------------------------------------
+
+# As bases tratadas são exportadas separadamente para
+# preservar suas granularidades originais.
+# A integração será realizada na Fase 3.
+#
+# Os arquivos originais permanecem inalterados.
+
+PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+
+arquivos_processados = {
+    "inversores_5min_tratados.csv": df_inversores,
+    "estacao_meteorologica_5min_tratada.csv": df_estacao,
+    "usina_diario_tratada.csv": df_usina
+}
+
+print("\n--- EXPORTAÇÃO DAS BASES TRATADAS ---")
+
+for nome_arquivo, df in arquivos_processados.items():
+
+    caminho = PROCESSED_DIR / nome_arquivo
+
+    df.to_csv(
+        caminho,
+        index=False,
+        encoding=CSV_ENCODING,
+        date_format="%Y-%m-%d %H:%M:%S"
+    )
+
+    print(f"Arquivo exportado: {nome_arquivo}")
+    print(f"Dimensões: {df.shape}")
+
+
+# ==================================================
+# ENCERRAMENTO DA FASE 2
+# ==================================================
+
+print("\n" + "=" * 60)
+print("FASE 2 - PREPARAÇÃO DOS DADOS CONCLUÍDA COM SUCESSO")
+print("=" * 60)
