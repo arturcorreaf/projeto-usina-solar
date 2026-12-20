@@ -125,3 +125,70 @@ df_usina = df_usina.drop(columns=["PRADIATIONH"])
 print("\n--- TRATAMENTO DA COLUNA PRADIATIONH ---")
 print("Coluna removida da base diária.")
 print("Dimensões após remoção:", df_usina.shape)
+
+# ==================================================
+# 2.3 - CONVERSÃO DAS DATAS E ORDENAÇÃO CRONOLÓGICA
+# ==================================================
+
+# Conversão explícita dos formatos identificados na EDA.
+# O parâmetro errors="raise" interrompe a execução caso
+# seja encontrada uma data com formato incompatível.
+
+df_inversores["DEVICETIME"] = pd.to_datetime(
+    df_inversores["DEVICETIME"],
+    format="%Y-%m-%d %H:%M:%S",
+    errors="raise"
+)
+
+df_estacao["DEVICETIME"] = pd.to_datetime(
+    df_estacao["DEVICETIME"],
+    format="%Y-%m-%d %H:%M:%S",
+    errors="raise"
+)
+
+df_usina["DATA"] = pd.to_datetime(
+    df_usina["DATA"],
+    format="%d/%m/%Y",
+    errors="raise"
+)
+
+# Ordenação cronológica crescente.
+# Nos inversores, utilizamos PSKEY como critério secundário
+# para organizar os equipamentos dentro de cada horário.
+# O índice é redefinido após a ordenação.
+
+df_inversores = df_inversores.sort_values(
+    ["DEVICETIME", "PSKEY"]
+).reset_index(drop=True)
+
+df_estacao = df_estacao.sort_values(
+    "DEVICETIME"
+).reset_index(drop=True)
+
+df_usina = df_usina.sort_values(
+    "DATA"
+).reset_index(drop=True)
+
+# Validação da conversão e da ordenação das datas.
+
+bases_temporais = [
+    ("Inversores", df_inversores, "DEVICETIME"),
+    ("Estação meteorológica", df_estacao, "DEVICETIME"),
+    ("Resumo diário da usina", df_usina, "DATA")
+]
+
+for nome, df, coluna in bases_temporais:
+
+    print(f"\n--- VALIDAÇÃO TEMPORAL: {nome} ---")
+
+    print("Tipo da coluna:", df[coluna].dtype)
+    print("Primeira data:", df[coluna].min())
+    print("Última data:", df[coluna].max())
+    print("Datas ausentes:", df[coluna].isna().sum())
+
+    print(
+        "Ordem cronológica crescente:",
+        df[coluna].is_monotonic_increasing
+    )
+
+    print("Dimensões:", df.shape)
