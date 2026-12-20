@@ -7,7 +7,9 @@
 # garantindo a qualidade dos dados para as etapas de
 # integração, análise de performance e Machine Learning.
 
+import matplotlib.pyplot as plt
 import pandas as pd
+import seaborn as sns
 
 from config import (
     RAW_DIR,
@@ -16,8 +18,25 @@ from config import (
     TEMPERATURA_INVALIDA,
     INTERVALO_MINUTOS,
     LIMIAR_IRRADIANCIA_WM2,
-    POTENCIA_NOMINAL_INVERSOR_KW
+    POTENCIA_NOMINAL_INVERSOR_KW,
+    FIGURES_DIR,
+    TABLES_DIR,
+    FIGURE_DPI,
+    EXIBIR_FIGURAS,
+    CSV_ENCODING,
+    HORA_INICIO_NOTURNO,
+    HORA_FIM_NOTURNO,
+    LIMIAR_BAIXA_IRRADIANCIA_WM2,
+    MIN_LEITURAS_REPETIDAS,
+    LIMITE_INTERPOLACAO_TEMPERATURA,
+    LIMITE_INTERPOLACAO_VENTO,
+    POTENCIA_ESTIMADA_ARREDONDADA_W,
+    FATOR_IQR,
 )
+
+# Os diretórios são criados antes das primeiras exportações.
+FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+TABLES_DIR.mkdir(parents=True, exist_ok=True)
 
 # ==================================================
 # 2.1 - CARREGAMENTO DAS BASES DE DADOS
@@ -35,10 +54,10 @@ opcoes_csv = {
 
 df_inversores = pd.read_csv(
     RAW_DIR / "inversores_5min_out2026.csv",
-    **opcoes_csv # Desempacota as configurações de leitura como argumentos da função.
+    **opcoes_csv  # Desempacotamento das opções como argumentos da função.
 )
 
-# Desconsidera a linha textual de encerramento
+# Desconsideração da linha textual de encerramento
 # identificada no arquivo da estação meteorológica.
 
 df_estacao = pd.read_csv(
@@ -64,6 +83,10 @@ print("Resumo diário da usina:", df_usina.shape)
 # ==================================================
 # 2.2 - REMOÇÃO DE COLUNAS SEM INFORMAÇÃO
 # ==================================================
+
+# --------------------------------------------------
+# 2.2.1 - Remoção de colunas vazias e constantes
+# --------------------------------------------------
 
 # Colunas completamente vazias não fornecem informação.
 # Colunas constantes não permitem distinguir observações
@@ -122,8 +145,9 @@ df_usina = remover_colunas_sem_informacao(
 # A variável apresenta variabilidade, mas não possui
 # definição conhecida no dicionário de dados do projeto.
 # Como não é necessária para os cálculos previstos e
-# não podemos justificar sua interpretação física,
-# será removida da base tratada e preservada no CSV original.
+# sua interpretação física não pôde ser justificada.
+# Por isso, a coluna foi removida da base tratada e
+# preservada no CSV original.
 
 df_usina = df_usina.drop(columns=["PRADIATIONH"])
 
@@ -158,7 +182,7 @@ df_usina["DATA"] = pd.to_datetime(
 )
 
 # Ordenação cronológica crescente.
-# Nos inversores, utilizamos PSKEY como critério secundário
+# Nos inversores, foi utilizado PSKEY como critério secundário
 # para organizar os equipamentos dentro de cada horário.
 # O índice é redefinido após a ordenação.
 
@@ -198,6 +222,12 @@ for nome, df, coluna in bases_temporais:
 
     print("Dimensões:", df.shape)
 
+    if df[coluna].isna().any():
+        raise ValueError(f"Datas ausentes em {nome}.")
+
+    if not df[coluna].is_monotonic_increasing:
+        raise ValueError(f"Ordem cronológica inválida em {nome}.")
+
 # ==================================================
 # 2.4 - REMOÇÃO DE DUPLICIDADES
 # ==================================================
@@ -208,11 +238,14 @@ for nome, df, coluna in bases_temporais:
 # A remoção evita que medições repetidas distorçam
 # as estatísticas e os cálculos de geração energética.
 #
-# Após a remoção, é verificado a unicidade das chaves
+# Após a remoção, é verificada a unicidade das chaves
 # para garantir a integridade das bases.
 
 
 def remover_duplicidades(df, nome, chaves):
+
+    if df[chaves].isna().any().any():
+        raise ValueError(f"Chaves de identificação ausentes em {nome}.")
 
     registros_antes = len(df)
 
@@ -333,15 +366,15 @@ neutralizar_valor_invalido(
 # 2.5.2 - Investigação da irradiância noturna
 # --------------------------------------------------
 
-# Utilizamos uma janela noturna conservadora para investigar
+# Foi adotada uma janela noturna conservadora para investigar
 # possíveis desvios residuais nas medições de irradiância,
 # evitando os períodos de transição entre dia e noite.
 
 horas = df_estacao["DEVICETIME"].dt.hour
 
 mascara_noturna = (
-    (horas >= 21) |
-    (horas < 5)
+    (horas >= HORA_INICIO_NOTURNO) |
+    (horas < HORA_FIM_NOTURNO)
 )
 
 colunas_irradiancia = [
@@ -367,14 +400,22 @@ print((irradiancia_noturna > 0).sum())
 print("\nLeituras negativas:")
 print((irradiancia_noturna < 0).sum())
 
-print("\nLeituras superiores a 10 W/m²:")
-print((irradiancia_noturna > 10).sum())
+print(f"\nLeituras superiores a {LIMIAR_BAIXA_IRRADIANCIA_WM2} W/m²:")
+print((irradiancia_noturna > LIMIAR_BAIXA_IRRADIANCIA_WM2).sum())
+
+# Valores de magnitude elevada não devem ser corrigidos
+# automaticamente como um simples desvio residual noturno.
+if (irradiancia_noturna.abs() > LIMIAR_BAIXA_IRRADIANCIA_WM2).any().any():
+    raise ValueError(
+        "Irradiância inesperada na janela noturna. "
+        "Investigue as leituras antes da correção."
+    )
 
 # Correção do desvio residual dos sensores na janela noturna.
 # As leituras apresentaram valores positivos de baixa magnitude,
 # incompatíveis com irradiância solar significativa à noite.
 #
-# Substituímos apenas os valores não nulos por zero.
+# Apenas os valores não nulos são substituídos por zero.
 # As medições fora da janela analisada serão preservadas.
 
 print("\n--- TRATAMENTO DA IRRADIÂNCIA NOTURNA ---")
@@ -411,24 +452,22 @@ for coluna in colunas_irradiancia:
 # Sequências prolongadas de valores idênticos podem
 # indicar falhas de sensores ou condições operacionais reais.
 #
-# São utilizadas 12 leituras consecutivas como critério
+# Foram utilizadas 12 leituras consecutivas como critério
 # exploratório, sem modificar os dados automaticamente.
-
-MIN_LEITURAS_REPETIDAS = 12
-
 
 def investigar_repeticoes(df, coluna, ignorar_noite=False):
 
     dados = df[["DEVICETIME", coluna]].copy()
 
-    # Desconsidera os zeros introduzidos pela correção noturna.
+    # Exclusão da janela noturna deste diagnóstico,
+    # evitando sequências produzidas pela correção.
 
     if ignorar_noite:
 
         horas = dados["DEVICETIME"].dt.hour
 
         dados.loc[
-            (horas >= 21) | (horas < 5),
+            (horas >= HORA_INICIO_NOTURNO) | (horas < HORA_FIM_NOTURNO),
             coluna
         ] = float("nan")
 
@@ -477,7 +516,7 @@ for coluna in variaveis_estacao:
         ignorar_noite=coluna in colunas_irradiancia
     )
 
-    sequencias["equipamento"] = "Estacao meteorologica"
+    sequencias["equipamento"] = "Estação meteorológica"
     sequencias["variavel"] = coluna
 
     resultados_repeticoes.append(sequencias)
@@ -505,7 +544,7 @@ for pskey, dados_inversor in df_inversores.groupby("PSKEY"):
         sequencias["variavel"] = coluna
 
         resultados_repeticoes.append(sequencias)
-    
+
 df_repeticoes = pd.concat(
     resultados_repeticoes,
     ignore_index=True
@@ -521,14 +560,17 @@ print(
     df_repeticoes.groupby("variavel").size()
 )
 
-print("\n20 maiores sequências identificadas:")
-
-print(
-    df_repeticoes.sort_values(
-        "leituras",
-        ascending=False
-    ).head(20).to_string(index=False)
+# O detalhamento completo das sequências é exportado,
+# mantendo no terminal somente o resumo por variável.
+df_repeticoes.sort_values(
+    "leituras", ascending=False
+).to_csv(
+    TABLES_DIR / "fase_02_diagnostico_sensores_travados.csv",
+    index=False,
+    encoding=CSV_ENCODING
 )
+
+print("Maior sequência (leituras):", df_repeticoes["leituras"].max())
 
 # Verificação da variabilidade da resistência de isolamento.
 # Permite identificar se os valores permanecem constantes
@@ -580,10 +622,9 @@ repeticoes_eletricas = df_repeticoes[
 ]
 
 print(
-    repeticoes_eletricas.sort_values(
-        "leituras",
-        ascending=False
-    ).to_string(index=False)
+    repeticoes_eletricas.groupby("variavel")["leituras"]
+    .agg(sequencias="size", maior_sequencia="max")
+    .to_string()
 )
 
 # Cruzamento exploratório para verificar a coerência das
@@ -635,7 +676,7 @@ print(
 )
 
 print(
-    "Corrente e potências zeradas com irradiância >= 200 W/m²:",
+    f"Corrente e potências zeradas com irradiância >= {LIMIAR_IRRADIANCIA_WM2} W/m²:",
     (
         corrente_zero &
         potencia_zero &
@@ -747,10 +788,10 @@ for nome, df in tabelas.items():
 # 2.6.2 - Preenchimento da irradiância noturna
 # --------------------------------------------------
 
-# Durante a janela noturna validada anteriormente,
-# não há incidência de radiação solar.
-# Portanto, os valores ausentes de irradiância nessa
-# janela podem ser preenchidos com zero.
+# A janela noturna adotada e validada apresenta apenas
+# desvios residuais de baixa magnitude. Por esse motivo,
+# as leituras ausentes de irradiância nessa janela
+# são preenchidas com zero.
 
 mascara_nulos_noturnos = (
     mascara_noturna &
@@ -788,7 +829,7 @@ print(
 # por leituras válidas antes e depois.
 
 
-def interpolar_lacunas(df, coluna, limite=3):
+def interpolar_lacunas(df, coluna, limite):
 
     nulos_antes = df[coluna].isna().sum()
 
@@ -825,7 +866,7 @@ def interpolar_lacunas(df, coluna, limite=3):
                 ausentes.groupby(sequencias).transform("sum")
             )
 
-            # Seleciona somente lacunas dentro do limite.
+            # Seleção de lacunas dentro do limite.
             mascara = ausentes & (tamanho_lacunas <= limite)
 
             interpolados = valores.interpolate(
@@ -848,35 +889,35 @@ def interpolar_lacunas(df, coluna, limite=3):
 print("\n--- INTERPOLAÇÃO TEMPORAL ---")
 
 # Temperaturas apresentam continuidade temporal.
-# Permitimos até três leituras consecutivas ausentes,
+# Foram permitidas até três leituras consecutivas ausentes,
 # equivalentes a 15 minutos de medições faltantes.
 
 interpolar_lacunas(
     df_inversores,
     "INTERNALAIRTEMPERATURE",
-    limite=3
+    limite=LIMITE_INTERPOLACAO_TEMPERATURA
 )
 
 interpolar_lacunas(
     df_estacao,
     "TEMPPVMODULE",
-    limite=3
+    limite=LIMITE_INTERPOLACAO_TEMPERATURA
 )
 
 interpolar_lacunas(
     df_estacao,
     "AMBIENTTEMPERATURE",
-    limite=3
+    limite=LIMITE_INTERPOLACAO_TEMPERATURA
 )
 
 # A velocidade do vento apresenta variações mais rápidas.
-# Por isso, adotamos um limite mais conservador,
+# Por isso, foi adotado um limite mais conservador,
 # preenchendo somente leituras ausentes isoladas.
 
 interpolar_lacunas(
     df_estacao,
     "WINDSPEED",
-    limite=1
+    limite=LIMITE_INTERPOLACAO_VENTO
 )
 
 # --------------------------------------------------
@@ -886,7 +927,7 @@ interpolar_lacunas(
 # A potência pode ser estimada pela diferença entre
 # leituras consecutivas da energia diária acumulada.
 #
-# Antes do preenchimento, avaliamos a correspondência
+# Antes do preenchimento, foi avaliada a correspondência
 # entre a potência estimada e a potência registrada.
 #
 # A reconstrução respeita o equipamento, o dia e
@@ -949,7 +990,7 @@ df_diagnostico_potencia["potencia_estimada_seguinte"] = (
     pd.Timedelta(minutes=INTERVALO_MINUTOS)
 )
 
-# Comparamos as duas estratégias nos mesmos registros,
+# Foram comparadas as duas estratégias nos mesmos registros,
 # utilizando somente horários com potência conhecida
 # e ambas as estimativas disponíveis.
 
@@ -999,8 +1040,8 @@ for coluna in [
 # Por apresentar menor erro e utilizar somente a energia
 # atual e anterior, foi selecionada para a reconstrução.
 #
-# Somente estimativas fisicamente compatíveis com a
-# potência nominal dos inversores serão utilizadas.
+# As estimativas são limitadas à faixa operacional, com
+# tratamento específico do arredondamento observado.
 
 potencia_nominal_w = POTENCIA_NOMINAL_INVERSOR_KW * 1000
 
@@ -1010,6 +1051,30 @@ potencia_estimada = (
 )
 
 nulos_antes = df_inversores["TOTALACTIVEPOWER"].isna()
+
+# Investigação das estimativas acima da potência nominal.
+# O arredondamento da energia acumulada pode produzir
+# pequenas diferenças na potência reconstruída.
+
+print("\n--- ESTIMATIVAS ACIMA DA POTÊNCIA NOMINAL ---")
+
+print(
+    potencia_estimada[
+        nulos_antes & (potencia_estimada > potencia_nominal_w)
+    ].value_counts().sort_index()
+)
+
+# Verificação do mesmo comportamento em registros
+# cuja potência original era conhecida.
+
+print("\nEstimativas nos registros originalmente em 125 kW:")
+
+print(
+    potencia_estimada[
+        (~nulos_antes) &
+        (df_inversores["TOTALACTIVEPOWER"] == potencia_nominal_w)
+    ].value_counts().sort_index()
+)
 
 # A validação identificou estimativas de 126000 W
 # em 839 registros cuja potência medida era de 125000 W.
@@ -1023,7 +1088,7 @@ mascara_reconstrucao = (
     potencia_estimada.notna() &
     (
         potencia_estimada.between(0, potencia_nominal_w) |
-        (potencia_estimada == 126000)
+        (potencia_estimada == POTENCIA_ESTIMADA_ARREDONDADA_W)
     )
 )
 
@@ -1090,30 +1155,6 @@ print(
     ).sum()
 )
 
-# Investigação das estimativas acima da potência nominal.
-# O arredondamento da energia acumulada pode produzir
-# pequenas diferenças na potência reconstruída.
-
-print("\n--- ESTIMATIVAS ACIMA DA POTÊNCIA NOMINAL ---")
-
-print(
-    potencia_estimada[
-        nulos_antes & (potencia_estimada > potencia_nominal_w)
-    ].value_counts().sort_index()
-)
-
-# Verificação do mesmo comportamento em registros
-# cuja potência original era conhecida.
-
-print("\nEstimativas nos registros originalmente em 125 kW:")
-
-print(
-    potencia_estimada[
-        (~nulos_antes) &
-        (df_inversores["TOTALACTIVEPOWER"] == potencia_nominal_w)
-    ].value_counts().sort_index()
-)
-
 # --------------------------------------------------
 # 2.6.5 - Tratamento da tensão MPPT
 # --------------------------------------------------
@@ -1121,7 +1162,7 @@ print(
 # A análise exploratória identificou estatísticas
 # semelhantes entre MPPT1VOLTAGE e BUSVOLTAGE.
 #
-# Avaliamos a relação entre as duas variáveis antes
+# Foi avaliada a relação entre as duas variáveis antes
 # de utilizar a tensão do barramento DC como possível
 # estimativa das leituras ausentes de tensão MPPT.
 
@@ -1259,7 +1300,7 @@ print(
 # A irradiância no plano dos módulos será utilizada
 # diretamente no cálculo do Performance Ratio.
 #
-# Antes de realizar qualquer preenchimento, avaliamos
+# Antes do preenchimento, foi avaliada
 # a irradiância horizontal disponível nos horários
 # em que a irradiância no plano está ausente.
 
@@ -1272,9 +1313,6 @@ print("\n--- DIAGNÓSTICO DA IRRADIÂNCIA AUSENTE ---")
 
 print("Total de valores ausentes:", len(irradiancia_ausente))
 
-print("\nRegistros com irradiância no plano ausente:")
-print(irradiancia_ausente.to_string(index=False))
-
 print("\nEstatísticas da irradiância horizontal correspondente:")
 
 print(
@@ -1284,16 +1322,16 @@ print(
 )
 
 print(
-    "\nLeituras horizontais abaixo de 10 W/m²:",
+    f"\nLeituras horizontais abaixo de {LIMIAR_BAIXA_IRRADIANCIA_WM2} W/m²:",
     (
-        irradiancia_ausente["TRANSIENTHORIZONTALIRRADIATION"] < 10
+        irradiancia_ausente["TRANSIENTHORIZONTALIRRADIATION"] < LIMIAR_BAIXA_IRRADIANCIA_WM2
     ).sum()
 )
 
 print(
-    "Leituras horizontais iguais ou superiores a 200 W/m²:",
+    f"Leituras horizontais iguais ou superiores a {LIMIAR_IRRADIANCIA_WM2} W/m²:",
     (
-        irradiancia_ausente["TRANSIENTHORIZONTALIRRADIATION"] >= 200
+        irradiancia_ausente["TRANSIENTHORIZONTALIRRADIATION"] >= LIMIAR_IRRADIANCIA_WM2
     ).sum()
 )
 
@@ -1301,7 +1339,7 @@ print(
 # podem ser interpoladas quando delimitadas por medições
 # válidas igualmente baixas.
 #
-# Foi adotado um limite conservador de 10 W/m² e exigimos
+# Foi adotado um limite conservador de 10 W/m² e exigida
 # continuidade temporal de 5 minutos nos dois lados.
 #
 # Em condições de maior irradiância, os nulos são preservados
@@ -1332,9 +1370,9 @@ nulos_irradiancia_antes = (
 
 mascara_irradiancia = (
     df_estacao[coluna_irradiancia].isna() &
-    df_estacao["TRANSIENTHORIZONTALIRRADIATION"].between(0, 10) &
-    irradiancia_anterior.between(0, 10) &
-    irradiancia_seguinte.between(0, 10) &
+    df_estacao["TRANSIENTHORIZONTALIRRADIATION"].between(0, LIMIAR_BAIXA_IRRADIANCIA_WM2) &
+    irradiancia_anterior.between(0, LIMIAR_BAIXA_IRRADIANCIA_WM2) &
+    irradiancia_seguinte.between(0, LIMIAR_BAIXA_IRRADIANCIA_WM2) &
     (intervalo_anterior == intervalo_esperado) &
     (intervalo_seguinte == intervalo_esperado)
 )
@@ -1374,17 +1412,19 @@ print(
     df_estacao[coluna_irradiancia].isna().sum()
 )
 
-print("\nLeituras interpoladas:")
+# Registro das lacunas fora da janela noturna, incluindo
+# a decisão aplicada e o valor interpolado, quando disponível.
+irradiancia_ausente["interpolada"] = mascara_irradiancia.loc[
+    irradiancia_ausente.index
+]
+irradiancia_ausente[coluna_irradiancia] = df_estacao.loc[
+    irradiancia_ausente.index, coluna_irradiancia
+]
 
-print(
-    df_estacao.loc[
-        mascara_irradiancia,
-        [
-            "DEVICETIME",
-            "TRANSIENTHORIZONTALIRRADIATION",
-            coluna_irradiancia
-        ]
-    ].to_string(index=False)
+irradiancia_ausente.to_csv(
+    TABLES_DIR / "fase_02_diagnostico_irradiancia_ausente.csv",
+    index=False,
+    encoding=CSV_ENCODING
 )
 
 # --------------------------------------------------
@@ -1410,15 +1450,9 @@ print(
 # 2.6.8 - Validação final dos valores ausentes
 # --------------------------------------------------
 
-tabelas_finais = {
-    "Inversores": df_inversores,
-    "Estação meteorológica": df_estacao,
-    "Resumo diário da usina": df_usina
-}
-
 resultados_tratamento = []
 
-for nome, df in tabelas_finais.items():
+for nome, df in tabelas.items():
 
     nulos_finais = df.isna().sum()
 
@@ -1450,6 +1484,20 @@ total_inicial = df_resumo_tratamento["Nulos iniciais"].sum()
 total_preenchido = df_resumo_tratamento["Preenchidos"].sum()
 total_restante = df_resumo_tratamento["Nulos restantes"].sum()
 
+# Validação independente, incluindo colunas que não
+# apresentavam valores ausentes no diagnóstico inicial.
+total_nulos_real = sum(df.isna().sum().sum() for df in tabelas.values())
+if total_nulos_real != total_restante:
+    raise ValueError(
+        "Divergência entre os nulos reais e o resumo do tratamento."
+    )
+
+df_resumo_tratamento.to_csv(
+    TABLES_DIR / "fase_02_resumo_tratamento_nulos.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
 print("\n--- BALANÇO GERAL ---")
 
 print("Total inicial de valores ausentes:", total_inicial)
@@ -1464,7 +1512,7 @@ print(
 
 print("\n--- DIMENSÕES APÓS O TRATAMENTO ---")
 
-for nome, df in tabelas_finais.items():
+for nome, df in tabelas.items():
 
     print(f"\n{nome}")
     print("Dimensões:", df.shape)
@@ -1473,3 +1521,197 @@ for nome, df in tabelas_finais.items():
         "Registros com valores ausentes:",
         df.isna().any(axis=1).sum()
     )
+
+# ==================================================
+# 2.7 - IDENTIFICAÇÃO E TRATAMENTO DE OUTLIERS
+# ==================================================
+
+# --------------------------------------------------
+# 2.7.1 - Identificação de outliers por boxplots e IQR
+# --------------------------------------------------
+
+# O intervalo interquartil (IQR) é utilizado para
+# identificar valores estatisticamente atípicos.
+#
+# Os limites de 1,5 vezes o IQR não representam
+# necessariamente limites físicos de operação.
+#
+# Nenhuma leitura será removida automaticamente.
+# Os resultados serão avaliados considerando as
+# características físicas e operacionais da usina.
+
+sns.set_theme(style="whitegrid")
+
+series_inversores = {
+    "Potência ativa (kW)": df_inversores["TOTALACTIVEPOWER"] / 1000,
+    "Potência DC (kW)": df_inversores["TOTALDCPOWER"] / 1000,
+    "Temperatura interna (°C)": (
+        df_inversores["INTERNALAIRTEMPERATURE"]
+    ),
+    "Tensão MPPT (V)": df_inversores["MPPT1VOLTAGE"],
+    "Corrente MPPT (A)": df_inversores["MPPT1CURRENT"],
+    "Resistência de isolamento": (
+        df_inversores["ARRAYINSULATIONRESISTANCE"]
+    )
+}
+
+series_estacao = {
+    "Irradiância horizontal (W/m²)": (
+        df_estacao["TRANSIENTHORIZONTALIRRADIATION"]
+    ),
+    "Irradiância no plano (W/m²)": (
+        df_estacao["SLOPETRANSIENTIRRADIATION"]
+    ),
+    "Temperatura ambiente (°C)": df_estacao["AMBIENTTEMPERATURE"],
+    "Temperatura dos módulos (°C)": df_estacao["TEMPPVMODULE"],
+    "Velocidade do vento (m/s)": df_estacao["WINDSPEED"]
+}
+
+series_usina = {
+    "Energia diária (MWh)": df_usina["DAILYYIELDOFPLANT"] / 1_000_000,
+    "Performance Ratio (%)": df_usina["PLANTPR"] * 100
+}
+
+resultados_outliers = []
+
+
+def analisar_outliers(variaveis, nome_base, nome_arquivo):
+
+    quantidade = len(variaveis)
+
+    n_colunas = min(3, quantidade)
+    n_linhas = (quantidade + n_colunas - 1) // n_colunas
+
+    fig, eixos = plt.subplots(
+        n_linhas,
+        n_colunas,
+        figsize=(5 * n_colunas, 3.5 * n_linhas),
+        squeeze=False
+    )
+
+    eixos = eixos.flatten()
+
+    for indice, (nome, serie) in enumerate(variaveis.items()):
+
+        valores = serie.dropna()
+
+        # Cálculo dos limites estatísticos pelo método IQR.
+
+        q1 = valores.quantile(0.25)
+        q3 = valores.quantile(0.75)
+
+        iqr = q3 - q1
+
+        limite_inferior = q1 - FATOR_IQR * iqr
+        limite_superior = q3 + FATOR_IQR * iqr
+
+        outliers_inferiores = (valores < limite_inferior).sum()
+        outliers_superiores = (valores > limite_superior).sum()
+
+        total_outliers = outliers_inferiores + outliers_superiores
+
+        resultados_outliers.append({
+            "Base": nome_base,
+            "Variável": nome,
+            "Leituras válidas": len(valores),
+            "Mínimo": valores.min(),
+            "Máximo": valores.max(),
+            "Q1": q1,
+            "Q3": q3,
+            "IQR": iqr,
+            "Limite inferior": limite_inferior,
+            "Limite superior": limite_superior,
+            "Outliers inferiores": outliers_inferiores,
+            "Outliers superiores": outliers_superiores,
+            "Total de outliers": total_outliers,
+            "Percentual (%)": total_outliers / len(valores) * 100
+        })
+
+        # Construção do boxplot individual.
+
+        sns.boxplot(
+            x=valores,
+            ax=eixos[indice],
+            color="tab:blue",
+            whis=FATOR_IQR
+        )
+
+        eixos[indice].set_title(nome)
+        eixos[indice].set_xlabel("")
+
+    # Ocultação dos espaços sem gráficos.
+
+    for eixo in eixos[quantidade:]:
+        eixo.set_visible(False)
+
+    fig.suptitle(
+        f"Identificação de Outliers - {nome_base}",
+        fontsize=15
+    )
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+
+    fig.savefig(
+        FIGURES_DIR / nome_arquivo,
+        dpi=FIGURE_DPI,
+        bbox_inches="tight"
+    )
+
+    if EXIBIR_FIGURAS:
+        plt.show()
+
+    plt.close(fig)
+
+
+# Construção dos boxplots das três bases.
+
+analisar_outliers(
+    series_inversores,
+    "Inversores",
+    "fase_02_boxplots_outliers_inversores.png"
+)
+
+analisar_outliers(
+    series_estacao,
+    "Estação Meteorológica",
+    "fase_02_boxplots_outliers_estacao.png"
+)
+
+analisar_outliers(
+    series_usina,
+    "Resumo Diário da Usina",
+    "fase_02_boxplots_outliers_usina.png"
+)
+
+
+# Consolidação dos resultados estatísticos.
+
+df_outliers = pd.DataFrame(resultados_outliers)
+
+print("\n--- IDENTIFICAÇÃO DE OUTLIERS PELO MÉTODO IQR ---")
+
+print(
+    df_outliers[
+        [
+            "Variável",
+            "Mínimo",
+            "Máximo",
+            "Limite inferior",
+            "Limite superior",
+            "Outliers inferiores",
+            "Outliers superiores",
+            "Percentual (%)"
+        ]
+    ].round(2).to_string(index=False)
+)
+
+# Exportação dos resultados para documentação.
+
+df_outliers.to_csv(
+    TABLES_DIR / "fase_02_diagnostico_outliers.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# As decisões de tratamento dos outliers serão definidas
+# após a investigação dos picos de irradiância (seção 2.7.2).

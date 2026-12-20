@@ -1,0 +1,8 @@
+﻿Base,Variável,Nulos iniciais,Preenchidos,Nulos restantes,Recuperação (%)
+Inversores,INTERNALAIRTEMPERATURE,1369,1351,18,98.69
+Inversores,MPPT1VOLTAGE,452,452,0,100.0
+Inversores,TOTALACTIVEPOWER,738,734,4,99.46
+Estação meteorológica,SLOPETRANSIENTIRRADIATION,52,28,24,53.85
+Estação meteorológica,AMBIENTTEMPERATURE,6,6,0,100.0
+Estação meteorológica,TEMPPVMODULE,178,177,1,99.44
+Estação meteorológica,WINDSPEED,131,125,6,95.42
