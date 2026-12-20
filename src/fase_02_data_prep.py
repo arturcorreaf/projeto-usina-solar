@@ -32,6 +32,8 @@ from config import (
     LIMITE_INTERPOLACAO_VENTO,
     POTENCIA_ESTIMADA_ARREDONDADA_W,
     FATOR_IQR,
+    LIMIAR_PICO_IRRADIANCIA_WM2,
+    FATOR_DISCREPANCIA_PICO,
 )
 
 # Os diretórios são criados antes das primeiras exportações.
@@ -1713,5 +1715,267 @@ df_outliers.to_csv(
     encoding=CSV_ENCODING
 )
 
-# As decisões de tratamento dos outliers serão definidas
-# após a investigação dos picos de irradiância (seção 2.7.2).
+# --------------------------------------------------
+# 2.7.2 - Investigação dos picos de irradiância
+# --------------------------------------------------
+
+# A EDA identificou uma descontinuidade na distribuição
+# da irradiância no plano, com poucos valores extremos
+# acima de 1600 W/m².
+#
+# A investigação é realizada por meio da comparação
+# com outras medições e com o comportamento temporal.
+#
+# O limite adotado é exploratório e não determina
+# automaticamente a ocorrência de erros de medição.
+
+df_irradiancia = df_estacao[
+    [
+        "DEVICETIME",
+        "TRANSIENTHORIZONTALIRRADIATION",
+        "SLOPETRANSIENTIRRADIATION",
+        "SLOPEDAILYIRRADIATION"
+    ]
+].copy().sort_values("DEVICETIME")
+
+intervalo_esperado = pd.Timedelta(minutes=INTERVALO_MINUTOS)
+
+# Identificação de leituras vizinhas temporalmente válidas.
+
+anterior_valido = (
+    df_irradiancia["DEVICETIME"].diff() == intervalo_esperado
+)
+
+seguinte_valido = (
+    df_irradiancia["DEVICETIME"].shift(-1) -
+    df_irradiancia["DEVICETIME"]
+) == intervalo_esperado
+
+df_irradiancia["irradiancia_anterior"] = (
+    df_irradiancia["SLOPETRANSIENTIRRADIATION"]
+    .shift(1)
+    .where(anterior_valido)
+)
+
+df_irradiancia["irradiancia_seguinte"] = (
+    df_irradiancia["SLOPETRANSIENTIRRADIATION"]
+    .shift(-1)
+    .where(seguinte_valido)
+)
+
+# Estimativa da irradiância média do intervalo a partir
+# da variação da irradiação acumulada, em Wh/m².
+# O agrupamento por dia evita diferenças entre contadores
+# diários reiniciados à meia-noite.
+
+irradiacao_intervalo = (
+    df_irradiancia.groupby(
+        df_irradiancia["DEVICETIME"].dt.date
+    )["SLOPEDAILYIRRADIATION"].diff()
+)
+
+df_irradiancia["irradiancia_media_intervalo"] = (
+    irradiacao_intervalo / (INTERVALO_MINUTOS / 60)
+).where(
+    anterior_valido & (irradiacao_intervalo >= 0)
+)
+
+# Potência ativa total registrada por horário.
+# A quantidade de medições disponíveis permite avaliar
+# a cobertura antes de interpretar a potência agregada.
+
+potencia_usina = (
+    df_inversores.groupby("DEVICETIME")
+    .agg(
+        potencia_total_kw=(
+            "TOTALACTIVEPOWER",
+            lambda valores: valores.sum(min_count=1) / 1000
+        ),
+        potencias_validas=("TOTALACTIVEPOWER", "count")
+    )
+    .reset_index()
+)
+
+# Seleção dos picos extremos observados na estação.
+
+df_picos_irradiancia = df_irradiancia.loc[
+    df_irradiancia["SLOPETRANSIENTIRRADIATION"]
+    >= LIMIAR_PICO_IRRADIANCIA_WM2
+].copy()
+
+# Cruzamento exploratório com a potência da usina.
+# Nenhuma tabela original é modificada.
+
+df_picos_irradiancia = df_picos_irradiancia.merge(
+    potencia_usina,
+    on="DEVICETIME",
+    how="left",
+    validate="one_to_one"
+)
+
+df_picos_irradiancia["razao_plano_horizontal"] = (
+    df_picos_irradiancia["SLOPETRANSIENTIRRADIATION"] /
+    df_picos_irradiancia["TRANSIENTHORIZONTALIRRADIATION"]
+).where(
+    df_picos_irradiancia["TRANSIENTHORIZONTALIRRADIATION"] > 0
+)
+
+print("\n--- INVESTIGAÇÃO DOS PICOS DE IRRADIÂNCIA ---")
+
+print(
+    "Limite exploratório (W/m²):",
+    LIMIAR_PICO_IRRADIANCIA_WM2
+)
+
+print("Quantidade de picos:", len(df_picos_irradiancia))
+
+# Nomes reduzidos para facilitar a visualização no terminal.
+
+resumo_picos = df_picos_irradiancia[
+    [
+        "DEVICETIME",
+        "TRANSIENTHORIZONTALIRRADIATION",
+        "SLOPETRANSIENTIRRADIATION",
+        "irradiancia_anterior",
+        "irradiancia_seguinte",
+        "irradiancia_media_intervalo",
+        "razao_plano_horizontal",
+        "potencia_total_kw",
+        "potencias_validas"
+    ]
+].rename(columns={
+    "TRANSIENTHORIZONTALIRRADIATION": "Horizontal",
+    "SLOPETRANSIENTIRRADIATION": "Plano",
+    "irradiancia_anterior": "Anterior",
+    "irradiancia_seguinte": "Seguinte",
+    "irradiancia_media_intervalo": "Media intervalo",
+    "razao_plano_horizontal": "Razao P/H",
+    "potencia_total_kw": "Potencia kW",
+    "potencias_validas": "Leituras"
+})
+
+print("\nComparação das medições nos horários dos picos:")
+
+print(
+    resumo_picos.to_string(
+        index=False,
+        float_format=lambda valor: f"{valor:.2f}"
+    )
+)
+
+# Exportação das evidências utilizadas na tomada de decisão.
+
+df_picos_irradiancia.to_csv(
+    TABLES_DIR / "fase_02_investigacao_picos_irradiancia.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# --------------------------------------------------
+# 2.7.3 - Decisões de tratamento dos outliers
+# --------------------------------------------------
+
+# Os picos extremos apresentaram discrepâncias em relação
+# às leituras vizinhas, à irradiância horizontal e à
+# irradiância média estimada pelo contador acumulado.
+#
+# Foi adotado um critério conservador de identificação
+# de medições suspeitas, baseado na combinação dessas
+# evidências, sem considerar todo pico como erro.
+#
+# As leituras suspeitas são substituídas por NaN para
+# evitar distorções no cálculo do Performance Ratio.
+# As demais informações dos registros são preservadas.
+
+colunas_referencia = [
+    "TRANSIENTHORIZONTALIRRADIATION",
+    "irradiancia_anterior",
+    "irradiancia_seguinte",
+    "irradiancia_media_intervalo"
+]
+
+referencias_validas = (
+    df_picos_irradiancia[colunas_referencia].notna().all(axis=1)
+)
+
+referencia_maxima = (
+    df_picos_irradiancia[colunas_referencia].max(axis=1)
+)
+
+picos_suspeitos = df_picos_irradiancia.loc[
+    referencias_validas &
+    (
+        df_picos_irradiancia["SLOPETRANSIENTIRRADIATION"] >
+        FATOR_DISCREPANCIA_PICO * referencia_maxima
+    )
+]
+
+# Identificação dos horários com medições suspeitas.
+
+mascara_picos = df_estacao["DEVICETIME"].isin(
+    picos_suspeitos["DEVICETIME"]
+)
+
+# Preservação da rastreabilidade do tratamento.
+
+df_estacao["irradiancia_pico_suspeito"] = mascara_picos
+
+nulos_antes_picos = (
+    df_estacao["SLOPETRANSIENTIRRADIATION"].isna().sum()
+)
+
+# Neutralização somente das leituras suspeitas.
+
+df_estacao.loc[
+    mascara_picos,
+    "SLOPETRANSIENTIRRADIATION"
+] = float("nan")
+
+print("\n--- TRATAMENTO DOS PICOS DE IRRADIÂNCIA ---")
+
+print("Picos investigados:", len(df_picos_irradiancia))
+print("Picos suspeitos neutralizados:", mascara_picos.sum())
+print("Nulos antes:", nulos_antes_picos)
+
+print(
+    "Nulos depois:",
+    df_estacao["SLOPETRANSIENTIRRADIATION"].isna().sum()
+)
+
+print(
+    "Irradiância máxima após o tratamento:",
+    df_estacao["SLOPETRANSIENTIRRADIATION"].max()
+)
+
+# Decisão sobre os demais valores atípicos:
+#
+# Foram preservados os valores elevados de temperatura,
+# velocidade do vento e tensão MPPT, pois não foram
+# identificadas evidências suficientes de erro de medição.
+#
+# As leituras baixas de resistência de isolamento e de
+# Performance Ratio foram mantidas por representarem
+# possíveis indicadores de problemas operacionais.
+#
+# As sequências de potência em 125 kW são compatíveis
+# com o clipping físico dos inversores.
+#
+# As sequências simultâneas de potência em 60 kW sugerem
+# uma possível limitação sistêmica da geração.
+#
+# As potências zeradas em condições de irradiância
+# significativa foram preservadas, pois podem representar
+# eventos reais de interrupção da geração.
+#
+# Não foi aplicado clipping estatístico generalizado
+# aos limites do IQR, pois isso poderia distorcer
+# medições válidas e ocultar problemas operacionais.
+#
+# Na decisão de tratamento dos outliers, foi considerada
+# a sensibilidade do KNN a valores extremos, que podem
+# influenciar as distâncias euclidianas, e a maior
+# robustez da Árvore de Decisão.
+#
+# Os eventos operacionais plausíveis foram preservados,
+# pois sua exclusão poderia ocultar problemas reais
+# de desempenho da usina.
