@@ -13,7 +13,9 @@ from config import (
     RAW_DIR,
     PROCESSED_DIR,
     CODIGO_ERRO,
-    TEMPERATURA_INVALIDA
+    TEMPERATURA_INVALIDA,
+    INTERVALO_MINUTOS,
+    LIMIAR_IRRADIANCIA_WM2
 )
 
 # ==================================================
@@ -400,3 +402,261 @@ for coluna in colunas_irradiancia:
         "Leituras ausentes na janela noturna:",
         df_estacao.loc[mascara_noturna, coluna].isna().sum()
     )
+
+# --------------------------------------------------
+# 2.5.3 - Investigação de sensores travados
+# --------------------------------------------------
+
+# Sequências prolongadas de valores idênticos podem
+# indicar falhas de sensores ou condições operacionais reais.
+#
+# São utilizadas 12 leituras consecutivas como critério
+# exploratório, sem modificar os dados automaticamente.
+
+MIN_LEITURAS_REPETIDAS = 12
+
+
+def investigar_repeticoes(df, coluna, ignorar_noite=False):
+
+    dados = df[["DEVICETIME", coluna]].copy()
+
+    # Desconsidera os zeros introduzidos pela correção noturna.
+
+    if ignorar_noite:
+
+        horas = dados["DEVICETIME"].dt.hour
+
+        dados.loc[
+            (horas >= 21) | (horas < 5),
+            coluna
+        ] = float("nan")
+
+    valores = dados[coluna]
+
+    # Uma sequência continua somente quando o valor
+    # é idêntico ao anterior e o intervalo é de 5 minutos.
+
+    continuidade = (
+        valores.notna() &
+        valores.shift().notna() &
+        valores.eq(valores.shift()) &
+        dados["DEVICETIME"].diff().eq(
+            pd.Timedelta(minutes=INTERVALO_MINUTOS)
+        )
+    )
+
+    grupos = (~continuidade).cumsum()
+
+    sequencias = dados.groupby(grupos).agg(
+        inicio=("DEVICETIME", "first"),
+        fim=("DEVICETIME", "last"),
+        valor=(coluna, "first"),
+        leituras=(coluna, "count")
+    )
+
+    return sequencias[
+        sequencias["leituras"] >= MIN_LEITURAS_REPETIDAS
+    ].copy()
+
+variaveis_estacao = [
+    "TRANSIENTHORIZONTALIRRADIATION",
+    "SLOPETRANSIENTIRRADIATION",
+    "AMBIENTTEMPERATURE",
+    "TEMPPVMODULE",
+    "WINDSPEED"
+]
+
+resultados_repeticoes = []
+
+for coluna in variaveis_estacao:
+
+    sequencias = investigar_repeticoes(
+        df_estacao,
+        coluna,
+        ignorar_noite=coluna in colunas_irradiancia
+    )
+
+    sequencias["equipamento"] = "Estacao meteorologica"
+    sequencias["variavel"] = coluna
+
+    resultados_repeticoes.append(sequencias)
+
+variaveis_inversores = [
+    "INTERNALAIRTEMPERATURE",
+    "MPPT1VOLTAGE",
+    "MPPT1CURRENT",
+    "TOTALDCPOWER",
+    "TOTALACTIVEPOWER",
+    "ARRAYINSULATIONRESISTANCE",
+    "BUSVOLTAGE"
+]
+
+for pskey, dados_inversor in df_inversores.groupby("PSKEY"):
+
+    for coluna in variaveis_inversores:
+
+        sequencias = investigar_repeticoes(
+            dados_inversor,
+            coluna
+        )
+
+        sequencias["equipamento"] = pskey
+        sequencias["variavel"] = coluna
+
+        resultados_repeticoes.append(sequencias)
+    
+df_repeticoes = pd.concat(
+    resultados_repeticoes,
+    ignore_index=True
+)
+
+print("\n--- DIAGNÓSTICO DE SENSORES TRAVADOS ---")
+
+print("Total de sequências repetidas:", len(df_repeticoes))
+
+print("\nQuantidade de sequências por variável:")
+
+print(
+    df_repeticoes.groupby("variavel").size()
+)
+
+print("\n20 maiores sequências identificadas:")
+
+print(
+    df_repeticoes.sort_values(
+        "leituras",
+        ascending=False
+    ).head(20).to_string(index=False)
+)
+
+# Verificação da variabilidade da resistência de isolamento.
+# Permite identificar se os valores permanecem constantes
+# durante todo o mês ou variam entre diferentes períodos.
+
+print("\n--- VARIABILIDADE DA RESISTÊNCIA DE ISOLAMENTO ---")
+
+print(
+    df_inversores.groupby("PSKEY")[
+        "ARRAYINSULATIONRESISTANCE"
+    ].agg(["nunique", "min", "max"]).to_string()
+)
+
+
+# Identificação dos valores mais frequentes nas
+# sequências repetidas de potência.
+
+print("\n--- SEQUÊNCIAS REPETIDAS DE POTÊNCIA ---")
+
+repeticoes_potencia = df_repeticoes[
+    df_repeticoes["variavel"].isin([
+        "TOTALACTIVEPOWER",
+        "TOTALDCPOWER"
+    ])
+]
+
+resumo_repeticoes_potencia = (
+    repeticoes_potencia.groupby(["variavel", "valor"])
+    .agg(
+        sequencias=("leituras", "size"),
+        maior_sequencia=("leituras", "max")
+    )
+    .sort_values("sequencias", ascending=False)
+)
+
+print(resumo_repeticoes_potencia.head(20).to_string())
+
+
+# Investigação das sequências de tensão e corrente.
+
+print("\n--- SEQUÊNCIAS REPETIDAS DE TENSÃO E CORRENTE ---")
+
+repeticoes_eletricas = df_repeticoes[
+    df_repeticoes["variavel"].isin([
+        "MPPT1CURRENT",
+        "MPPT1VOLTAGE",
+        "BUSVOLTAGE"
+    ])
+]
+
+print(
+    repeticoes_eletricas.sort_values(
+        "leituras",
+        ascending=False
+    ).to_string(index=False)
+)
+
+# Cruzamento exploratório para verificar a coerência das
+# sequências repetidas com outras grandezas físicas.
+#
+# A integração definitiva será realizada na Fase 3.
+# Nenhuma base original será modificada neste diagnóstico.
+
+diagnostico_repeticoes = df_inversores[
+    [
+        "PSKEY",
+        "DEVICETIME",
+        "MPPT1CURRENT",
+        "TOTALDCPOWER",
+        "TOTALACTIVEPOWER"
+    ]
+].merge(
+    df_estacao[
+        ["DEVICETIME", "SLOPETRANSIENTIRRADIATION"]
+    ],
+    on="DEVICETIME",
+    how="left",
+    validate="many_to_one"
+)
+
+# Verificação da coerência entre corrente e potência zeradas.
+
+corrente_zero = diagnostico_repeticoes[
+    "MPPT1CURRENT"
+] == 0
+
+potencia_zero = (
+    (diagnostico_repeticoes["TOTALACTIVEPOWER"] == 0) &
+    (diagnostico_repeticoes["TOTALDCPOWER"] == 0)
+)
+
+irradiancia_suficiente = (
+    diagnostico_repeticoes["SLOPETRANSIENTIRRADIATION"]
+    >= LIMIAR_IRRADIANCIA_WM2
+)
+
+print("\n--- COERÊNCIA DAS LEITURAS ZERADAS ---")
+
+print("Leituras de corrente zerada:", corrente_zero.sum())
+
+print(
+    "Corrente e potências simultaneamente zeradas:",
+    (corrente_zero & potencia_zero).sum()
+)
+
+print(
+    "Corrente e potências zeradas com irradiância >= 200 W/m²:",
+    (
+        corrente_zero &
+        potencia_zero &
+        irradiancia_suficiente
+    ).sum()
+)
+
+# Investigação da concentração simultânea de medições
+# de potência ativa exatamente iguais a 60 kW.
+
+limitacao_60kw = diagnostico_repeticoes[
+    diagnostico_repeticoes["TOTALACTIVEPOWER"] == 60000
+]
+
+simultaneidade_60kw = (
+    limitacao_60kw.groupby("DEVICETIME")["PSKEY"]
+    .nunique()
+    .sort_values(ascending=False)
+)
+
+print("\n--- SIMULTANEIDADE DA POTÊNCIA DE 60 kW ---")
+
+print(
+    simultaneidade_60kw.head(10).to_string()
+)
