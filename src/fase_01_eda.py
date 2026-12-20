@@ -24,16 +24,14 @@ from config import (
     EXIBIR_FIGURAS,
 )
 
-# %% [markdown]
-# # Fase 1 - Carga e Análise Exploratória (EDA)
+# ==================================================
+# FASE 1 - CARGA E ANÁLISE EXPLORATÓRIA (EDA)
+# ==================================================
 #
-# ## Objetivo
-#
+# Objetivo:
 # Explorar as três bases de dados da usina solar,
 # identificando suas características, inconsistências
 # e possíveis problemas que orientarão a preparação.
-
-# %%
 
 # Registro do início da execução da análise exploratória.
 inicio_execucao = perf_counter()
