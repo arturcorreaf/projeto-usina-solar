@@ -1,0 +1,127 @@
+# ==================================================
+# FASE 2 - TRATAMENTO E LIMPEZA DOS DADOS (DATA PREP)
+# ==================================================
+#
+# Objetivo:
+# Tratar as inconsistências identificadas durante a EDA,
+# garantindo a qualidade dos dados para as etapas de
+# integração, análise de performance e Machine Learning.
+
+import pandas as pd
+
+from config import (
+    RAW_DIR,
+    PROCESSED_DIR
+)
+
+# ==================================================
+# 2.1 - CARREGAMENTO DAS BASES DE DADOS
+# ==================================================
+
+# Reutilização das configurações de leitura identificadas
+# e validadas durante a análise exploratória.
+
+opcoes_csv = {
+    "sep": ",",
+    "decimal": ".",
+    "skipinitialspace": True,
+    "na_values": ["", " "]
+}
+
+df_inversores = pd.read_csv(
+    RAW_DIR / "inversores_5min_out2026.csv",
+    **opcoes_csv # Desempacota as configurações de leitura como argumentos da função.
+)
+
+# Desconsidera a linha textual de encerramento
+# identificada no arquivo da estação meteorológica.
+
+df_estacao = pd.read_csv(
+    RAW_DIR / "estacao_meteorologica_5min_out2026.csv",
+    skipfooter=1,
+    engine="python",
+    **opcoes_csv
+)
+
+df_usina = pd.read_csv(
+    RAW_DIR / "usina_diario_out2026.csv",
+    **opcoes_csv
+)
+
+# Verificação das dimensões iniciais das bases.
+
+print("\n--- CARREGAMENTO DAS BASES ---")
+
+print("Inversores:", df_inversores.shape)
+print("Estação meteorológica:", df_estacao.shape)
+print("Resumo diário da usina:", df_usina.shape)
+
+# ==================================================
+# 2.2 - REMOÇÃO DE COLUNAS SEM INFORMAÇÃO
+# ==================================================
+
+# Colunas completamente vazias não fornecem informação.
+# Colunas constantes não permitem distinguir observações
+# e não contribuem para a análise de variabilidade.
+#
+# Os identificadores constantes serão removidos, pois
+# o projeto analisa uma única usina e estação meteorológica.
+# O PSKEY dos inversores será preservado por identificar
+# individualmente cada equipamento.
+
+
+def remover_colunas_sem_informacao(df, nome):
+
+    colunas_vazias = df.columns[
+        df.isna().all()
+    ].tolist()
+
+    colunas_constantes = df.columns[
+        (df.nunique(dropna=False) == 1) &
+        (~df.isna().all())
+    ].tolist()
+
+    colunas_removidas = (
+        colunas_vazias + colunas_constantes
+    )
+
+    print(f"\n--- REMOÇÃO DE COLUNAS: {nome} ---")
+
+    print("Colunas vazias:", colunas_vazias)
+    print("Colunas constantes:", colunas_constantes)
+    print("Total de colunas removidas:", len(colunas_removidas))
+
+    df = df.drop(columns=colunas_removidas)
+
+    print("Dimensões após remoção:", df.shape)
+
+    return df
+
+
+df_inversores = remover_colunas_sem_informacao(
+    df_inversores, "Inversores"
+)
+
+df_estacao = remover_colunas_sem_informacao(
+    df_estacao, "Estação meteorológica"
+)
+
+df_usina = remover_colunas_sem_informacao(
+    df_usina, "Resumo diário da usina"
+)
+
+# --------------------------------------------------
+# 2.2.2 - Tratamento da coluna PRADIATIONH
+# --------------------------------------------------
+
+# A variável apresenta variabilidade, mas não possui
+# definição conhecida no dicionário de dados do projeto.
+# Como não é necessária para os cálculos previstos e
+# não podemos justificar sua interpretação física,
+# será removida da base tratada e preservada no CSV original.
+
+df_usina = df_usina.drop(columns=["PRADIATIONH"])
+
+print("\n--- TRATAMENTO DA COLUNA PRADIATIONH ---")
+print("Coluna removida da base diária.")
+print("Dimensões após remoção:", df_usina.shape)
