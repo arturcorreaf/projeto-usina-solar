@@ -2,7 +2,7 @@
 
 **Projeto:** Análise de desempenho e Machine Learning em usina solar  
 **Período analisado:** 01 a 31 de outubro de 2026  
-**Estado do relatório:** Fase 1 concluída; resultados das demais fases serão incorporados ao longo do projeto.
+**Estado do relatório:** Fases 1 e 2 concluídas; resultados das demais fases serão incorporados ao longo do projeto.
 
 ## 1. Resumo executivo
 
@@ -29,6 +29,8 @@ Os principais resultados da Fase 1 são:
 O dia 25/10 apresentou a maior irradiação acumulada entre os dias com cobertura meteorológica completa, mas produziu 17,15% menos energia que o dia 19/10, apesar de receber aproximadamente 0,69% mais irradiação. Também foram identificadas diferenças nas distribuições de potência entre inversores e uma concentração de leituras zeradas nos equipamentos `2093517_1_9_3` e `2093517_1_2_1`.
 
 Esses resultados são **indícios para investigação**, não diagnósticos definitivos de falhas. A energia e a receita perdidas ainda não foram estimadas, e nenhum modelo foi avaliado ou recomendado para produção nesta etapa.
+
+A preparação dos dados resultou na remoção de 25 colunas e 1.175 duplicatas exatas, na neutralização de 31 valores inválidos e na recuperação de 2.873 valores ausentes (98,19% das ausências inicialmente identificadas na etapa de imputação). Também foram neutralizados nove picos suspeitos de irradiância, após investigação da coerência entre sensores e medições vizinhas. As três bases foram validadas e exportadas, preservando os eventos operacionais relevantes e mantendo 62 células ausentes cuja reconstrução não foi suficientemente fundamentada.
 
 ## 2. Fase 1 — Carga e Análise Exploratória (EDA)
 
@@ -176,8 +178,7 @@ Os dias de referência foram selecionados entre aqueles com grade meteorológica
 - **25/10/2026:** maior irradiação acumulada, 8.232,634 Wh/m².
 - **06/10/2026:** menor irradiação acumulada, 1.372,1816 Wh/m².
 
-**Evidência da seleção dos dias:** [irradiação acumulada
-dos dias completos](outputs/tables/01_irradiacao_dias_completos.csv).
+**Evidência da seleção dos dias:** [irradiação acumulada dos dias completos](outputs/tables/01_irradiacao_dias_completos.csv).
 
 As curvas foram construídas agregando a potência ativa dos inversores por horário, após retirada de duplicatas exatas e neutralização do código inválido. A soma usa apenas as medições disponíveis e preserva o valor nulo quando todas estão ausentes. A unidade foi convertida de W para kW. A integração temporal foi auditada com uma junção externa e, para a visualização, os horários em comum foram selecionados.
 
@@ -332,11 +333,394 @@ A carga, a análise descritiva, as visualizações e a fundamentação das decis
 
 As bases originais foram preservadas. Os ajustes definitivos, as estimativas de capacidade instalada, os cálculos de PR, os diagnósticos de causa, as perdas energéticas e financeiras e a recomendação de modelo serão apresentados nas fases seguintes, com evidências próprias.
 
-## 3. Próximas etapas do relatório
+## 3. Fase 2 — Tratamento e Limpeza dos Dados (Data Prep)
+
+### 3.1. Objetivo e estratégia de preparação
+
+A Fase 2 teve por objetivo corrigir as inconsistências identificadas na análise exploratória e preparar as três bases para a integração, o cálculo de indicadores de desempenho e o desenvolvimento dos modelos de Machine Learning, conforme a seção 6 do enunciado do projeto.
+
+O tratamento foi realizado separadamente em cada base, respeitando a granularidade temporal e a identidade dos equipamentos. Foram adotados critérios específicos para cada variável, privilegiando a coerência física das medições e a preservação de eventos operacionais relevantes. Valores estatisticamente atípicos não foram considerados automaticamente erros.
+
+Os arquivos brutos permaneceram inalterados. Foram reutilizados os parâmetros de carregamento definidos na Fase 1, incluindo o tratamento dos campos vazios e a desconsideração da linha textual de encerramento do arquivo meteorológico.
+
+### 3.2. Colunas sem informação, datas e duplicidades
+
+#### 3.2.1. Remoção de colunas vazias e constantes
+
+Foram removidas as colunas completamente vazias e as colunas constantes sem nulos que não acrescentavam informação à análise deste conjunto de dados.
+
+| Base | Colunas vazias removidas | Colunas constantes removidas | Outras removidas | Colunas após remoção |
+| --- | ---: | ---: | ---: | ---: |
+| Inversores | 5 | 1 | 0 | 25 |
+| Estação meteorológica | 6 | 2 | 0 | 9 |
+| Resumo diário da usina | 0 | 10 | 1 | 14 |
+| **Total** | **11** | **13** | **1** | — |
+
+Os campos de cadastro e status não preenchidos, os acumuladores meteorológicos vazios e os identificadores constantes foram removidos. As colunas zeradas relativas a informações instantâneas, de cadastro e ao medidor de fronteira no resumo diário também foram descartadas, conforme as características descritas no dicionário de dados.
+
+O identificador `PSKEY` foi preservado na base dos inversores, pois distingue os 20 equipamentos. Os identificadores constantes da estação meteorológica e do resumo diário não são necessários à integração desta única usina; o período e as chaves temporais foram mantidos.
+
+A coluna `PRADIATIONH` apresentou variabilidade, mas não possui definição ou unidade conhecida na documentação do fabricante, conforme o enunciado. Optou-se por removê-la da base tratada, pois sua interpretação física não pôde ser justificada e ela não é necessária aos cálculos previstos. Os valores originais permanecem disponíveis no arquivo bruto.
+
+No total, foram removidas **25 colunas** das três bases. As colunas de rastreabilidade acrescentadas posteriormente não fazem parte desse total.
+
+**Evidência:** [relação das colunas removidas e justificativas](outputs/tables/fase_02_colunas_removidas.csv).
+
+#### 3.2.2. Conversão das datas e ordenação
+
+As colunas `DEVICETIME` foram convertidas para o tipo temporal com o formato `%Y-%m-%d %H:%M:%S`, e a coluna `DATA` do resumo diário com o formato `%d/%m/%Y`. Foi realizada a ordenação cronológica crescente, utilizando `PSKEY` como critério secundário na base dos inversores.
+
+| Base | Primeira leitura | Última leitura | Datas ausentes |
+| --- | --- | --- | ---: |
+| Inversores | 01/10/2026 06:25 | 31/10/2026 18:35 | 0 |
+| Estação meteorológica | 01/10/2026 00:00 | 31/10/2026 23:55 | 0 |
+| Resumo diário da usina | 01/10/2026 | 31/10/2026 | 0 |
+
+A conversão utiliza formatos explícitos e interrompe a execução em caso de incompatibilidade ou ausência de chaves temporais.
+
+#### 3.2.3. Remoção de duplicidades
+
+A remoção foi restrita a duplicatas exatas, evitando contabilizar a mesma medição mais de uma vez. Após o tratamento, foi validada a unicidade das chaves de identificação de cada base.
+
+| Base | Registros originais | Duplicatas removidas | Registros restantes | Chave de identificação |
+| --- | ---: | ---: | ---: | --- |
+| Inversores | 91.626 | 1.086 | 90.540 | `PSKEY` + `DEVICETIME` |
+| Estação meteorológica | 8.969 | 89 | 8.880 | `DEVICETIME` |
+| Resumo diário da usina | 31 | 0 | 31 | `DATA` |
+| **Total** | **100.626** | **1.175** | **99.451** | — |
+
+Nenhuma chave conflitante permaneceu após a remoção. Foi confirmada a existência de, no máximo, uma leitura por inversor e horário, uma leitura meteorológica por horário e um resumo por dia.
+
+A cobertura meteorológica permaneceu em 8.880 dos 8.928 horários esperados no mês (99,46%), com 48 horários ausentes. Não foram criados registros artificiais para preencher essas lacunas. A base dos inversores contém 4.527 horários distintos, com transmissão dos 20 equipamentos nesses horários, e não deve ser comparada diretamente à grade meteorológica de 24 horas.
+
+### 3.3. Tratamento das leituras inválidas
+
+#### 3.3.1. Códigos de erro e valores fisicamente impossíveis
+
+Os valores inválidos identificados durante a EDA foram substituídos por `NaN`, sem eliminar as demais informações dos respectivos registros.
+
+| Variável | Valor inválido | Ocorrências neutralizadas | Nulos antes da neutralização | Nulos depois |
+| --- | ---: | ---: | ---: | ---: |
+| `TOTALACTIVEPOWER` | 2.147.483.647 W | 14 | 724 | 738 |
+| `INTERNALAIRTEMPERATURE` | 3.276,7 °C | 11 | 1.358 | 1.369 |
+| `AMBIENTTEMPERATURE` | 3.276,7 °C | 6 | 0 | 6 |
+| **Total de ocorrências** | — | **31** | — | — |
+
+O valor 2.147.483.647 corresponde ao maior inteiro sinalizado de 32 bits e é incompatível com a potência nominal de 125 kW dos inversores. O valor de 3.276,7 °C é fisicamente incompatível com as condições operacionais da usina e pode representar um código sentinela de 16 bits escalonado. A origem específica desses códigos não foi confirmada pelo fabricante.
+
+A neutralização evita que valores sabidamente inválidos influenciem as estatísticas e as estimativas. A recuperação das respectivas informações foi avaliada na etapa de tratamento dos valores ausentes.
+
+#### 3.3.2. Comportamento do piranômetro à noite
+
+Foi adotada uma janela noturna conservadora, das 21h inclusive até antes das 5h, evitando os períodos de transição entre dia e noite. Essa janela não representa um cálculo astronômico exato do nascer e do pôr do sol.
+
+Foram encontrados 2.940 registros meteorológicos nessa janela, com as seguintes características:
+
+| Irradiância | Leituras disponíveis | Média (W/m²) | Mínimo (W/m²) | Máximo (W/m²) |
+| --- | ---: | ---: | ---: | ---: |
+| Horizontal | 2.940 | 1,1982 | 0,9000 | 1,6000 |
+| No plano dos módulos | 2.923 | 0,3476 | 0,1000 | 0,7000 |
+
+Todas as leituras disponíveis eram positivas, nenhuma era negativa e nenhuma ultrapassava 10 W/m². O comportamento é compatível com um pequeno desvio residual de medição, e não com geração solar significativa durante a janela analisada.
+
+Foram corrigidas para zero 2.940 leituras horizontais e 2.923 leituras no plano, totalizando **5.863 células corrigidas**. As 17 leituras ausentes no plano foram mantidas nessa etapa e preenchidas posteriormente, conforme a seção 3.4.
+
+Foi incluída uma validação que interrompe a execução caso a magnitude das leituras noturnas ultrapasse 10 W/m², evitando neutralização automática de valores inesperados em outras execuções. O tratamento corrige para zero desvios não nulos de baixa magnitude, tanto positivos quanto negativos, dentro da janela validada. Não foi aplicado um desconto global de irradiância nem foram modificadas as medições válidas fora da janela.
+
+#### 3.3.3. Investigação de sensores travados e eventos operacionais
+
+Foram investigadas sequências de pelo menos 12 leituras consecutivas iguais, respeitando o intervalo de cinco minutos e a separação por equipamento. Doze leituras abrangem 55 minutos entre a primeira e a última observação. Lacunas de transmissão ou valores ausentes interrompem uma sequência; a janela noturna foi desconsiderada na investigação das variáveis de irradiância para não contabilizar os zeros introduzidos pelo tratamento.
+
+| Variável | Sequências identificadas |
+| --- | ---: |
+| `ARRAYINSULATIONRESISTANCE` | 640 |
+| `BUSVOLTAGE` | 3 |
+| `MPPT1CURRENT` | 16 |
+| `MPPT1VOLTAGE` | 2 |
+| `TOTALACTIVEPOWER` | 200 |
+| `TOTALDCPOWER` | 199 |
+| **Total** | **1.060** |
+
+A maior sequência apresentou 153 leituras, abrangendo 12h40 entre os extremos. Não foram detectadas sequências prolongadas nas variáveis meteorológicas ou na temperatura interna dos inversores pelo critério adotado.
+
+A resistência de isolamento permaneceu constante em 19 dos 20 inversores. O equipamento `2093517_1_2_1` apresentou 32 valores distintos, variando de 6 a 39 kΩ. A constância nos demais equipamentos pode representar estabilidade da grandeza ou retenção de valores pelo sistema de medição. Como não há evidência suficiente para confirmar falha de sensor, todas as leituras de resistência foram preservadas.
+
+Nas sequências de potência, foram identificadas:
+
+| Grandeza | Valor repetido | Sequências | Maior sequência (leituras) |
+| --- | ---: | ---: | ---: |
+| Potência ativa | 125 kW | 140 | 45 |
+| Potência DC | 126,775 kW | 143 | 45 |
+| Potência ativa | 60 kW | 44 | 36 |
+| Potência DC | 60,852 kW | 40 | 36 |
+| Potência ativa | 0 kW | 16 | 63 |
+| Potência DC | 0 kW | 16 | 63 |
+
+A potência ativa repetida em 125 kW é compatível com a limitação física pela potência nominal AC do inversor (*clipping*). O comportamento simultâneo em 60 kW merece atenção: em 11/10, entre 11h00 e 11h45, os 20 equipamentos apresentaram exatamente esse valor em dez horários consecutivos, totalizando 1.200 kW, ou 48% da potência nominal AC da usina. Trata-se de um indício de limitação sistêmica de geração (*curtailment*), cuja causa será investigada na Fase 4.
+
+A coerência entre as leituras zeradas também foi avaliada por cruzamento exploratório com a estação meteorológica:
+
+| Indicador | Ocorrências |
+| --- | ---: |
+| Corrente MPPT zerada | 803 |
+| Corrente MPPT e potências AC e DC simultaneamente zeradas | 798 |
+| Corrente e potências zeradas com irradiância no plano ≥ 200 W/m² | 514 |
+
+Em 99,38% das leituras de corrente zerada, as potências AC e DC também estavam zeradas. As 514 ocorrências em condições de irradiância significativa reforçam a necessidade de investigação operacional. Destacam-se a corrente zerada do inversor `2093517_1_9_3` em 13/10, das 10h55 às 16h05, e os períodos de tensão e corrente zeradas dos inversores `2093517_1_1_1` e `2093517_1_7_3`, em 07/10 e 20/10, respectivamente.
+
+**Nenhuma medição foi removida exclusivamente por apresentar valores consecutivos iguais.** A coerência entre grandezas e equipamentos sugere que parte dessas sequências representa eventos operacionais plausíveis. Sua exclusão poderia mascarar as próprias falhas que o projeto pretende detectar.
+
+**Evidências:** [diagnóstico completo das sequências repetidas](outputs/tables/fase_02_diagnostico_sensores_travados.csv) e [coerência das leituras zeradas](outputs/tables/fase_02_coerencia_leituras_zeradas.csv).
+
+### 3.4. Tratamento dos valores ausentes
+
+O diagnóstico foi refeito após a remoção das duplicatas e a neutralização dos códigos inválidos. Foram identificadas 2.926 células ausentes em sete variáveis, sendo 2.559 na base dos inversores e 367 na estação meteorológica. A base diária não apresentou nulos.
+
+#### 3.4.1. Interpolação temporal das temperaturas e velocidade do vento
+
+Foi utilizada interpolação linear exclusivamente em lacunas delimitadas por observações válidas, dentro de segmentos contínuos de cinco minutos e separadamente por equipamento.
+
+Para as temperaturas interna, ambiente e dos módulos, foi adotado um limite de três leituras consecutivas ausentes (15 minutos de medições faltantes), devido à continuidade temporal dessas grandezas. Para a velocidade do vento, que pode variar mais rapidamente, o limite foi restrito a uma leitura ausente isolada.
+
+Não foi realizada extrapolação nas extremidades das sequências, nem interpolação através de interrupções na transmissão. A imputação por média ou mediana global foi evitada porque poderia ignorar o comportamento temporal das variáveis e a influência das condições de operação de cada inversor.
+
+#### 3.4.2. Reconstrução da potência ativa
+
+A potência ativa foi estimada pela variação da energia diária acumulada `TODAYYIELD`, expressa em Wh. Para duas leituras consecutivas do mesmo inversor, no mesmo dia e separadas por cinco minutos:
+
+```text
+Potência média estimada (W) = ΔTODAYYIELD (Wh) / (5/60 h)
+                            = ΔTODAYYIELD × 12
+```
+
+Foram comparadas as estimativas obtidas pela diferença entre a leitura atual e a anterior e pela diferença entre a leitura seguinte e a atual. A avaliação foi realizada em 88.531 registros com potência medida e ambas as estimativas disponíveis.
+
+| Métrica | Intervalo anterior | Intervalo seguinte |
+| --- | ---: | ---: |
+| Erro absoluto médio (MAE) | **384,44 W** | 3.894,09 W |
+| Erro absoluto mediano | 318,00 W | 2.204,00 W |
+| Erro médio (estimativa − medição) | −0,24 W | −6,95 W |
+| Correlação de Pearson | 0,9999 | 0,9851 |
+
+A estratégia do intervalo anterior foi selecionada por apresentar redução de aproximadamente 90,13% no erro absoluto médio em relação à alternativa. O MAE corresponde a cerca de 0,31% da potência nominal de 125 kW. Esses resultados validam a adequação da estimativa nos registros avaliados, mas não garantem precisão idêntica em todas as lacunas.
+
+Das 738 leituras ausentes, nove apresentaram estimativas de 126.000 W. A análise de medições originalmente iguais a 125.000 W identificou 4.168 estimativas de 124.800 W e 839 de 126.000 W. O comportamento é compatível com o arredondamento da energia acumulada.
+
+Por esse motivo, as nove estimativas de 126.000 W foram aceitas e limitadas especificamente a 125.000 W, sem alterar as potências originalmente medidas. Não foram aceitas estimativas negativas ou outros valores fora da faixa operacional.
+
+Ao final, foram reconstruídas **734 das 738 leituras (99,46%)**. As quatro restantes não possuíam estimativa disponível e foram mantidas como nulas. A coluna booleana `potencia_reconstruida` identifica as medições recuperadas.
+
+A reconstrução representa uma potência média do intervalo, não necessariamente a potência instantânea exata. Essa distinção deverá ser considerada na validação contra o SCADA e na avaliação dos modelos.
+
+**Evidência:** [métricas da validação das estratégias de reconstrução](outputs/tables/fase_02_validacao_reconstrucoes.csv).
+
+#### 3.4.3. Reconstrução da tensão MPPT
+
+A semelhança identificada na EDA entre `MPPT1VOLTAGE` e `BUSVOLTAGE` motivou a avaliação da tensão do barramento DC como variável auxiliar para recuperar a tensão MPPT.
+
+| Indicador da validação | Resultado |
+| --- | ---: |
+| Registros avaliados | 90.088 |
+| Correlação de Pearson | 0,9999 |
+| Erro absoluto médio | 0,1988 V |
+| Erro absoluto mediano | 0,0000 V |
+| Percentil 95 do erro absoluto | 2,0000 V |
+| Percentil 99 do erro absoluto | 3,6000 V |
+| Erro absoluto máximo | 4,0000 V |
+
+Foram observados seis registros com tensão MPPT zerada e barramento positivo, indicando que as grandezas não são estritamente equivalentes. Entretanto, o pequeno erro observado e a disponibilidade de `BUSVOLTAGE` em todos os horários ausentes justificaram sua utilização como estimativa no mesmo equipamento e instante.
+
+As **452 leituras ausentes foram recuperadas** (100%), sem modificar as tensões originalmente medidas, inclusive as leituras zeradas. A coluna booleana `tensao_mppt_reconstruida` registra a origem estimada das medições.
+
+**Evidência:** [métricas da validação das estratégias de reconstrução](outputs/tables/fase_02_validacao_reconstrucoes.csv).
+
+#### 3.4.4. Tratamento da irradiância no plano dos módulos
+
+As 17 leituras ausentes dentro da janela noturna validada foram preenchidas com zero. Permaneceram 35 ausências nos demais horários, das quais 11 apresentavam irradiância horizontal abaixo de 10 W/m², 11 entre 10 e menos de 200 W/m² e 13 iguais ou superiores a 200 W/m².
+
+Para os horários de baixa irradiância, foi aplicada interpolação linear somente quando as leituras no plano imediatamente anterior e posterior estavam entre 0 e 10 W/m², a irradiância horizontal também se encontrava nessa faixa e ambos os intervalos temporais eram de cinco minutos. As 11 estimativas obtidas ficaram abaixo de 1,5 W/m², mantendo coerência com as condições observadas.
+
+As outras 24 leituras foram preservadas como ausentes. Não foi utilizada a média ou a mediana mensal, pois a irradiância depende do horário, da nebulosidade e das condições instantâneas; uma imputação inadequada alteraria diretamente o denominador do Performance Ratio (PR), podendo criar classificações artificiais de baixa performance ou mascarar falhas. A irradiância horizontal também não foi empregada como substituição direta, pois representa um plano de medição diferente.
+
+Foram preenchidas 28 das 52 ausências inicialmente identificadas na irradiância no plano (53,85%), sendo 17 por preenchimento noturno e 11 por interpolação. A coluna `irradiancia_plano_preenchida` identifica essas imputações, mas não as leituras noturnas originalmente presentes que foram apenas corrigidas para zero.
+
+**Evidência:** [diagnóstico e tratamento das lacunas de irradiância fora da janela noturna](outputs/tables/fase_02_diagnostico_irradiancia_ausente.csv).
+
+#### 3.4.5. Balanço do tratamento dos valores ausentes
+
+| Variável | Técnica aplicada | Nulos iniciais | Preenchidos | Restantes | Recuperação |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `INTERNALAIRTEMPERATURE` | Interpolação temporal | 1.369 | 1.351 | 18 | 98,69% |
+| `MPPT1VOLTAGE` | Reconstrução via barramento DC | 452 | 452 | 0 | 100,00% |
+| `TOTALACTIVEPOWER` | Reconstrução via energia acumulada | 738 | 734 | 4 | 99,46% |
+| `SLOPETRANSIENTIRRADIATION` | Zero noturno e interpolação restrita | 52 | 28 | 24 | 53,85% |
+| `AMBIENTTEMPERATURE` | Interpolação temporal | 6 | 6 | 0 | 100,00% |
+| `TEMPPVMODULE` | Interpolação temporal | 178 | 177 | 1 | 99,44% |
+| `WINDSPEED` | Interpolação de lacunas isoladas | 131 | 125 | 6 | 95,42% |
+| **Total** | — | **2.926** | **2.873** | **53** | **98,19%** |
+
+A taxa de recuperação de 98,19% representa o tratamento das células ausentes existentes no início desta etapa, após a neutralização dos códigos inválidos. A baixa recuperação relativa da irradiância foi uma decisão intencional de qualidade de dados.
+
+Os 53 valores ainda ausentes foram preservados, pois a ausência de uma variável não invalida necessariamente as outras medições da linha. A exclusão será seletiva nas próximas fases, de acordo com as variáveis necessárias a cada cálculo ou modelo.
+
+**Evidência:** [resumo comparativo do tratamento dos valores ausentes](outputs/tables/fase_02_resumo_tratamento_nulos.csv).
+
+### 3.5. Identificação e tratamento de outliers
+
+#### 3.5.1. Identificação pelo método IQR
+
+Foram elaborados 13 boxplots, distribuídos em três figuras, para identificar valores estatisticamente atípicos nas principais variáveis elétricas, meteorológicas e diárias. Os limites foram calculados a partir do intervalo interquartil (IQR = Q3 − Q1), utilizando Q1 − 1,5 × IQR e Q3 + 1,5 × IQR.
+
+![Boxplots das variáveis elétricas e operacionais dos inversores](outputs/figures/fase_02_boxplots_outliers_inversores.png)
+
+![Boxplots das variáveis da estação meteorológica](outputs/figures/fase_02_boxplots_outliers_estacao.png)
+
+![Boxplots de energia diária e Performance Ratio do SCADA](outputs/figures/fase_02_boxplots_outliers_usina.png)
+
+Os três conjuntos de boxplots e a tabela de diagnóstico pelo IQR correspondem aos dados **após o tratamento dos valores ausentes e antes da neutralização dos picos de irradiância**. Por isso, o máximo de 2.525,69 W/m² ainda aparece nessas evidências, enquanto a base tratada exportada apresenta máximo de 1.176,3989 W/m² na irradiância no plano. As visualizações preservam os extremos que fundamentaram a investigação e a decisão subsequente de tratamento.
+
+| Variável | Limite inferior | Limite superior | Outliers inferiores | Outliers superiores | Percentual |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Potência ativa (kW) | −80,38 | 169,59 | 0 | 0 | 0,00% |
+| Potência DC (kW) | −81,22 | 171,83 | 0 | 0 | 0,00% |
+| Temperatura interna (°C) | 9,80 | 79,40 | 0 | 48 | 0,05% |
+| Tensão MPPT (V) | 965,40 | 1.095,80 | 1.440 | 2.216 | 4,04% |
+| Corrente MPPT (A) | −79,65 | 167,95 | 0 | 0 | 0,00% |
+| Resistência de isolamento (kΩ) | 28,38 | 69,38 | 333 | 0 | 0,37% |
+| Irradiância horizontal (W/m²) | −431,25 | 718,75 | 0 | 1.002 | 11,28% |
+| Irradiância no plano (W/m²) | −418,75 | 697,92 | 0 | 1.071 | 12,09% |
+| Temperatura ambiente (°C) | 5,84 | 33,55 | 0 | 86 | 0,97% |
+| Temperatura dos módulos (°C) | −1,65 | 47,11 | 0 | 647 | 7,29% |
+| Velocidade do vento (m/s) | −2,08 | 7,85 | 0 | 276 | 3,11% |
+| Energia diária (MWh) | −14,71 | 36,82 | 0 | 0 | 0,00% |
+| Performance Ratio (%) | 72,14 | 88,44 | 2 | 0 | 6,45% |
+
+Os limites do IQR não representam limites físicos. As altas proporções de outliers de irradiância decorrem, em parte, da distribuição assimétrica e da presença de muitas leituras noturnas ou de baixa irradiância. A remoção automática das observações acima de 697,92 W/m² no plano, por exemplo, eliminaria numerosas medições válidas de forte insolação.
+
+Por outro lado, nenhuma potência ativa zerada foi classificada como outlier pelo IQR, embora a potência nula durante períodos de sol possa representar uma falha operacional. Portanto, o método estatístico foi utilizado como instrumento de identificação, complementado pela avaliação física e temporal.
+
+**Evidência:** [diagnóstico estatístico dos outliers](outputs/tables/fase_02_diagnostico_outliers.csv).
+
+#### 3.5.2. Investigação dos picos de irradiância
+
+A Fase 1 identificou nove leituras no plano iguais ou superiores a 1.600 W/m², sem observações na faixa entre 1.200 e 1.600 W/m². O limite de 1.600 W/m² foi adotado exclusivamente para investigar essa descontinuidade, e não como limite físico universal.
+
+Cada pico foi comparado com a irradiância horizontal contemporânea, as leituras no plano imediatamente anterior e posterior, a irradiância média estimada pela variação de `SLOPEDAILYIRRADIATION` e a potência ativa agregada dos inversores. A estimativa baseada no contador acumulado respeitou a continuidade de cinco minutos e o reinício diário.
+
+| Data e hora | Irradiância no plano (W/m²) | Horizontal (W/m²) | Média do intervalo (W/m²) |
+| --- | ---: | ---: | ---: |
+| 01/10 11:30 | 1.952,41 | 925,10 | 995,45 |
+| 06/10 13:15 | 2.289,24 | 336,87 | 330,52 |
+| 11/10 08:05 | 2.105,52 | 434,67 | 437,98 |
+| 14/10 13:30 | 2.525,69 | 971,88 | 1.017,36 |
+| 21/10 07:55 | 2.407,58 | 470,98 | 455,18 |
+| 25/10 07:30 | 1.828,95 | 358,96 | 332,42 |
+| 25/10 12:10 | 2.072,03 | 1.071,46 | 1.101,38 |
+| 28/10 15:55 | 2.057,54 | 445,47 | 434,88 |
+| 30/10 08:05 | 2.305,31 | 504,80 | 479,62 |
+
+Os nove picos apresentaram discrepâncias significativas em relação às medições auxiliares. A razão entre a irradiância no plano e a horizontal variou de 1,93 a 6,80. Todas as potências dos 20 inversores estavam disponíveis nos horários investigados, incluindo eventuais valores reconstruídos. A potência agregada foi utilizada como evidência complementar, não como medida independente capaz de confirmar um erro do sensor: a geração pode estar limitada por clipping ou outras condições operacionais.
+
+Picos instantâneos podem resultar de eventos reais, como o efeito de borda de nuvem, e a irradiância instantânea não precisa coincidir com a média do intervalo. Entretanto, a combinação das discrepâncias com a descontinuidade da distribuição justificou a classificação dessas nove leituras como suspeitas.
+
+Foi adotado um critério exploratório específico desta base: além de atingir 1.600 W/m², a leitura deve superar 1,8 vez o maior valor entre as quatro referências de irradiância disponíveis (horizontal, anterior, seguinte e média do intervalo). O fator foi escolhido com base nas discrepâncias observadas, não como regra física validada de detecção de falhas.
+
+As nove leituras atenderam ao critério e foram substituídas por `NaN`. Não foi aplicado clipping em um valor arbitrário, pois isso introduziria estimativas sem evidência suficiente. As medições originais foram mantidas na tabela de investigação, e a coluna `irradiancia_pico_suspeito` sinaliza os registros neutralizados.
+
+| Indicador | Antes | Depois |
+| --- | ---: | ---: |
+| Picos investigados ≥ 1.600 W/m² | 9 | 0 |
+| Irradiância máxima no plano (W/m²) | 2.525,6912 | 1.176,3989 |
+| Nulos de irradiância no plano | 24 | 33 |
+| Registros da estação meteorológica | 8.880 | 8.880 |
+
+**Evidência:** [investigação dos picos de irradiância e medições auxiliares](outputs/tables/fase_02_investigacao_picos_irradiancia.csv).
+
+#### 3.5.3. Decisões sobre os demais valores atípicos
+
+| Situação | Decisão | Justificativa |
+| --- | --- | --- |
+| Picos extremos de irradiância investigados | Neutralização | Discrepâncias combinadas com as medições auxiliares; preservação das demais informações. |
+| Irradiâncias elevadas restantes | Manutenção | Possíveis condições reais de forte insolação; IQR não é um limite físico. |
+| Temperaturas elevadas, tensão MPPT atípica e vento intenso | Manutenção | Não foram encontradas evidências suficientes de erro nos valores observados. |
+| Resistência de isolamento baixa | Manutenção | Possível indicador de falha, relevante para a investigação operacional. |
+| PR diário abaixo do limite estatístico | Manutenção | Possível redução real de desempenho da usina. |
+| Potência ativa no limite de 125 kW | Manutenção | Compatível com clipping físico. |
+| Operação simultânea em 60 kW | Manutenção | Indício de limitação sistêmica de geração. |
+| Potência zerada com irradiância significativa | Manutenção | Possível interrupção real da geração. |
+| Estimativas de potência de 126 kW | Clipping específico para 125 kW | Arredondamento do contador de energia demonstrado na validação da reconstrução. |
+
+Foi considerada a sensibilidade do KNN a valores extremos e às diferentes escalas das variáveis, que influenciam as distâncias euclidianas, e a maior robustez da Árvore de Decisão decorrente das divisões por limiares. Não foi aplicado clipping generalizado aos limites do IQR. A preservação de eventos operacionais plausíveis é necessária para que os modelos possam aprender comportamentos relevantes ao diagnóstico.
+
+A padronização das variáveis do KNN será ajustada somente nos dados de treino nas fases apropriadas, sem utilizar informações indevidas do conjunto de teste.
+
+### 3.6. Validação final e exportação das bases
+
+Após todos os tratamentos, foram realizadas verificações automáticas das dimensões, das chaves, da ordenação cronológica, do período de análise, da quantidade de inversores, dos códigos inválidos tratados e dos limites da potência ativa.
+
+| Base | Dimensões brutas | Dimensões finais | Chaves nulas | Duplicatas | Valores ausentes finais |
+| --- | --- | --- | ---: | ---: | ---: |
+| Inversores | (91.626, 31) | (90.540, 27) | 0 | 0 | 22 |
+| Estação meteorológica | (8.969, 17) | (8.880, 11) | 0 | 0 | 40 |
+| Resumo diário da usina | (31, 25) | (31, 14) | 0 | 0 | 0 |
+| **Total de valores ausentes** | — | — | — | — | **62** |
+
+Nenhum registro ficou fora do período de análise. A ordenação cronológica e a quantidade de registros após a deduplicação foram preservadas nas três bases. Foram confirmados os 20 inversores, a ausência dos códigos inválidos anteriormente neutralizados e a faixa de potência ativa entre 0 e 125 kW nas leituras disponíveis.
+
+Os **62 valores ausentes finais** correspondem aos 53 remanescentes do tratamento de nulos acrescidos dos nove picos de irradiância neutralizados. As 33 ausências de irradiância, os 18 valores de temperatura interna, os quatro de potência ativa, o valor de temperatura dos módulos e os seis de velocidade do vento são células ausentes, não necessariamente linhas distintas. Não houve descarte adicional de registros após a remoção das duplicatas.
+
+A diferença entre o número de colunas após a remoção e as dimensões finais deve-se à adição de quatro indicadores booleanos de rastreabilidade:
+
+| Coluna acrescentada | Base | Finalidade |
+| --- | --- | --- |
+| `potencia_reconstruida` | Inversores | Identifica as 734 potências ativas reconstruídas. |
+| `tensao_mppt_reconstruida` | Inversores | Identifica as 452 tensões MPPT reconstruídas. |
+| `irradiancia_plano_preenchida` | Estação meteorológica | Identifica as 28 imputações de irradiância no plano. |
+| `irradiancia_pico_suspeito` | Estação meteorológica | Identifica os nove picos de irradiância neutralizados. |
+
+As bases foram exportadas separadamente para `data/processed/`, preservando suas granularidades originais:
+
+| Arquivo processado | Dimensões |
+| --- | --- |
+| `inversores_5min_tratados.csv` | (90.540, 27) |
+| `estacao_meteorologica_5min_tratada.csv` | (8.880, 11) |
+| `usina_diario_tratada.csv` | (31, 14) |
+
+**Evidência:** [validação final das bases tratadas](outputs/tables/fase_02_validacao_final.csv).
+
+### 3.7. Reprodutibilidade e limitações
+
+A preparação foi implementada em [`src/fase_02_data_prep.py`](src/fase_02_data_prep.py), com os caminhos, constantes operacionais, critérios metodológicos e parâmetros de exportação centralizados em [`src/config.py`](src/config.py). O script pode ser executado a partir da raiz do repositório:
+
+```bash
+python src/fase_02_data_prep.py
+```
+
+A execução gera três figuras em PNG a 300 DPI, contendo 13 boxplots, nove tabelas de evidências em CSV e três bases processadas. Os CSVs utilizam codificação UTF-8 com BOM, separador por vírgula, ponto decimal e datas no formato ISO (AAAA-MM-DD HH:MM:SS). A opção `EXIBIR_FIGURAS` permite controlar a abertura das janelas, sem impedir a exportação das figuras. A reprodução depende do acesso às bases originais, conforme as instruções do [README](README.md).
+
+Algumas limitações deverão ser consideradas nas etapas seguintes:
+
+- A reconstrução de potência a partir da energia acumulada é uma estimativa de potência média e não uma leitura instantânea independente. Potências reconstruídas não devem ser usadas indistintamente como referência de avaliação dos modelos; os indicadores de rastreabilidade permitem sua identificação e análise de sensibilidade.
+- Na seleção de atributos, deverá ser evitado o vazamento de dados decorrente da utilização de variáveis auxiliares que permitam reproduzir o alvo (por exemplo, `TODAYYIELD` e suas diferenças para potência ativa, ou `BUSVOLTAGE` para tensão MPPT). O risco depende do alvo, do horizonte de previsão e da disponibilidade da informação no momento da inferência. As flags `potencia_reconstruida` e `tensao_mppt_reconstruida` permitirão identificar medições estimadas, priorizar medições reais na avaliação e testar a sensibilidade dos modelos à inclusão de registros reconstruídos. Essas variáveis auxiliares permanecem nas bases tratadas para análises operacionais.
+- As interpolações temporais foram realizadas retrospectivamente e utilizam observações dos dois lados da lacuna. Na avaliação dos modelos, será necessário evitar o uso de informações futuras indisponíveis em produção ou de observações do conjunto de teste para preparar o conjunto de treino.
+- Os nove picos neutralizados são medições suspeitas, não falhas de sensor comprovadas. A regra exploratória adotada foi ajustada às características desta base.
+- Horários sem transmissão e medições ausentes não são equivalentes a potência zero. As exclusões serão realizadas seletivamente conforme as variáveis necessárias, especialmente na integração, no cálculo do PR e na preparação dos modelos.
+- O PR não pode ser calculado de forma confiável sem irradiância válida e potência disponível. Registros sem PR válido não devem receber automaticamente a classe de desempenho normal.
+
+### 3.8. Conclusão da Fase 2
+
+A preparação das três bases foi concluída com a remoção de 25 colunas sem informação útil para o projeto ou sem interpretação física documentada, a eliminação de 1.175 duplicatas exatas, a neutralização de 31 ocorrências de valores inválidos e a correção de 5.863 leituras de irradiância noturna.
+
+Foram investigadas 1.060 sequências de valores repetidos, preservando comportamentos compatíveis com eventos operacionais reais. Recuperaram-se 2.873 das 2.926 células ausentes do diagnóstico de imputação (98,19%). A investigação dos outliers possibilitou ainda neutralizar nove picos de irradiância suspeitos com base em evidências complementares, sem remover as linhas correspondentes.
+
+As bases tratadas mantêm 90.540 registros de inversores, 8.880 observações meteorológicas e 31 registros diários, sem duplicatas ou chaves nulas. Foram preservadas as medições restantes cuja reconstrução não pôde ser suficientemente fundamentada, assim como os sinais de possíveis falhas operacionais.
+
+A Fase 3 realizará a integração temporal dos dados, a estimativa da potência instalada em kWp, o cálculo dos indicadores de desempenho e a validação contra o SCADA. Os diagnósticos definitivos, as estimativas de energia e receita perdidas e a recomendação de modelo permanecem reservados às fases seguintes.
+
+## 4. Próximas etapas do relatório
 
 | Fase | Estado |
 | --- | --- |
-| 2 — Tratamento e Limpeza dos Dados | A desenvolver |
 | 3 — Integração e Engenharia de Atributos | A desenvolver |
 | 4 — Correlação e Análise de Performance | A desenvolver |
 | 5 — Modelo de Regressão | A desenvolver |
@@ -347,4 +731,4 @@ As bases originais foram preservadas. Os ajustes definitivos, as estimativas de 
 
 - Enunciado do Projeto Avaliativo — Machine Learning e Visão Computacional [T4], especialmente o dicionário de dados (seção 4), os requisitos das fases (seção 6) e as exigências de documentação (seção 7).
 - Bases de telemetria e resumo diário do SCADA de outubro de 2026, disponibilizadas para o projeto.
-- Código-fonte, tabelas e figuras da Fase 1, referenciados ao longo deste relatório.
+- Código-fonte, tabelas e figuras das Fases 1 e 2, referenciados ao longo deste relatório.
