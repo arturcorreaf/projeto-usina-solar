@@ -107,7 +107,11 @@ print("Resumo diário da usina:", df_usina.shape)
 # individualmente cada equipamento.
 
 
-def remover_colunas_sem_informacao(df, nome):
+# Lista de evidências preenchida durante a remoção das colunas.
+resultados_colunas_removidas = []
+
+
+def remover_colunas_sem_informacao(df, nome, resultados):
 
     colunas_vazias = df.columns[
         df.isna().all()
@@ -128,6 +132,23 @@ def remover_colunas_sem_informacao(df, nome):
     print("Colunas constantes:", colunas_constantes)
     print("Total de colunas removidas:", len(colunas_removidas))
 
+    # Registro das colunas e dos critérios antes da remoção.
+    for coluna in colunas_vazias:
+        resultados.append({
+            "Base": nome,
+            "Coluna": coluna,
+            "Classificação": "Completamente vazia",
+            "Justificativa": "Ausência de informação em todos os registros"
+        })
+
+    for coluna in colunas_constantes:
+        resultados.append({
+            "Base": nome,
+            "Coluna": coluna,
+            "Classificação": "Constante sem nulos",
+            "Justificativa": "Sem variabilidade neste conjunto de dados"
+        })
+
     df = df.drop(columns=colunas_removidas)
 
     print("Dimensões após remoção:", df.shape)
@@ -136,15 +157,15 @@ def remover_colunas_sem_informacao(df, nome):
 
 
 df_inversores = remover_colunas_sem_informacao(
-    df_inversores, "Inversores"
+    df_inversores, "Inversores", resultados_colunas_removidas
 )
 
 df_estacao = remover_colunas_sem_informacao(
-    df_estacao, "Estação meteorológica"
+    df_estacao, "Estação meteorológica", resultados_colunas_removidas
 )
 
 df_usina = remover_colunas_sem_informacao(
-    df_usina, "Resumo diário da usina"
+    df_usina, "Resumo diário da usina", resultados_colunas_removidas
 )
 
 # --------------------------------------------------
@@ -154,15 +175,31 @@ df_usina = remover_colunas_sem_informacao(
 # A variável apresenta variabilidade, mas não possui
 # definição conhecida no dicionário de dados do projeto.
 # Como não é necessária para os cálculos previstos e
-# sua interpretação física não pôde ser justificada.
-# Por isso, a coluna foi removida da base tratada e
+# sua interpretação física não pôde ser justificada,
+# a coluna foi removida da base tratada e
 # preservada no CSV original.
+
+resultados_colunas_removidas.append({
+    "Base": "Resumo diário da usina",
+    "Coluna": "PRADIATIONH",
+    "Classificação": "Sem definição documentada",
+    "Justificativa": "Interpretação física não estabelecida; não necessária aos cálculos previstos"
+})
 
 df_usina = df_usina.drop(columns=["PRADIATIONH"])
 
 print("\n--- TRATAMENTO DA COLUNA PRADIATIONH ---")
 print("Coluna removida da base diária.")
 print("Dimensões após remoção:", df_usina.shape)
+
+# Exportação da relação de colunas efetivamente removidas.
+df_colunas_removidas = pd.DataFrame(resultados_colunas_removidas)
+
+df_colunas_removidas.to_csv(
+    TABLES_DIR / "fase_02_colunas_removidas.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
 
 # ==================================================
 # 2.3 - CONVERSÃO DAS DATAS E ORDENAÇÃO CRONOLÓGICA
@@ -430,11 +467,14 @@ if (irradiancia_noturna.abs() > LIMIAR_BAIXA_IRRADIANCIA_WM2).any().any():
     )
 
 # Correção do desvio residual dos sensores na janela noturna.
-# As leituras apresentaram valores positivos de baixa magnitude,
-# incompatíveis com irradiância solar significativa à noite.
+# Na base analisada, foram identificadas apenas leituras
+# positivas de baixa magnitude.
 #
-# Apenas os valores não nulos são substituídos por zero.
-# As medições fora da janela analisada serão preservadas.
+# Após a validação do limite de magnitude, são corrigidas
+# para zero as leituras não nulas e diferentes de zero,
+# sejam elas positivas ou negativas.
+#
+# As medições fora da janela analisada são preservadas.
 
 print("\n--- TRATAMENTO DA IRRADIÂNCIA NOTURNA ---")
 
@@ -684,22 +724,30 @@ irradiancia_suficiente = (
     >= LIMIAR_IRRADIANCIA_WM2
 )
 
+# Consolidação dos indicadores calculados para o terminal
+# e para a tabela de evidências, antes das imputações.
+df_coerencia_leituras_zeradas = pd.DataFrame({
+    "Indicador": [
+        "Leituras de corrente zerada",
+        "Corrente e potências simultaneamente zeradas",
+        f"Corrente e potências zeradas com irradiância >= {LIMIAR_IRRADIANCIA_WM2} W/m²"
+    ],
+    "Quantidade": [
+        corrente_zero.sum(),
+        (corrente_zero & potencia_zero).sum(),
+        (corrente_zero & potencia_zero & irradiancia_suficiente).sum()
+    ]
+})
+
 print("\n--- COERÊNCIA DAS LEITURAS ZERADAS ---")
 
-print("Leituras de corrente zerada:", corrente_zero.sum())
+for indicador, quantidade in df_coerencia_leituras_zeradas.itertuples(index=False, name=None):
+    print(f"{indicador}: {quantidade}")
 
-print(
-    "Corrente e potências simultaneamente zeradas:",
-    (corrente_zero & potencia_zero).sum()
-)
-
-print(
-    f"Corrente e potências zeradas com irradiância >= {LIMIAR_IRRADIANCIA_WM2} W/m²:",
-    (
-        corrente_zero &
-        potencia_zero &
-        irradiancia_suficiente
-    ).sum()
+df_coerencia_leituras_zeradas.to_csv(
+    TABLES_DIR / "fase_02_coerencia_leituras_zeradas.csv",
+    index=False,
+    encoding=CSV_ENCODING
 )
 
 # Investigação da concentração simultânea de medições
@@ -1020,6 +1068,30 @@ comparacao = df_diagnostico_potencia.dropna(
     ]
 )
 
+# Registro das métricas das estratégias de reconstrução,
+# calculadas apenas nos registros com medições disponíveis.
+resultados_reconstrucoes = []
+
+
+def calcular_metricas_reconstrucao(medido, estimado, variavel, estrategia, unidade):
+    erro = estimado - medido
+    erro_absoluto = erro.abs()
+
+    return {
+        "Variável": variavel,
+        "Estratégia": estrategia,
+        "Unidade": unidade,
+        "Registros avaliados": len(medido),
+        "Erro absoluto médio": erro_absoluto.mean(),
+        "Erro absoluto mediano": erro_absoluto.median(),
+        "Erro médio": erro.mean(),
+        "Correlação": medido.corr(estimado),
+        "Percentil 95 do erro absoluto": erro_absoluto.quantile(0.95),
+        "Percentil 99 do erro absoluto": erro_absoluto.quantile(0.99),
+        "Erro absoluto máximo": erro_absoluto.max()
+    }
+
+
 print("\n--- VALIDAÇÃO DA RECONSTRUÇÃO DA POTÊNCIA ---")
 print("Registros utilizados na comparação:", len(comparacao))
 
@@ -1028,28 +1100,25 @@ for coluna in [
     "potencia_estimada_seguinte"
 ]:
 
-    erro = (
-        comparacao[coluna] -
-        comparacao["TOTALACTIVEPOWER"]
+    metricas = calcular_metricas_reconstrucao(
+        comparacao["TOTALACTIVEPOWER"],
+        comparacao[coluna],
+        "TOTALACTIVEPOWER",
+        coluna,
+        "W"
     )
 
+    resultados_reconstrucoes.append(metricas)
+
     print(f"\nEstratégia: {coluna}")
-
     print("Erro absoluto médio (W):",
-          round(erro.abs().mean(), 2))
-
+          round(metricas["Erro absoluto médio"], 2))
     print("Erro absoluto mediano (W):",
-          round(erro.abs().median(), 2))
-
+          round(metricas["Erro absoluto mediano"], 2))
     print("Erro médio (W):",
-          round(erro.mean(), 2))
-
+          round(metricas["Erro médio"], 2))
     print("Correlação:",
-          round(
-              comparacao[coluna].corr(
-                  comparacao["TOTALACTIVEPOWER"]
-              ), 4
-          ))
+          round(metricas["Correlação"], 4))
 
 # A estratégia baseada na leitura anterior apresentou
 # erro absoluto médio de 384,44 W e correlação de 0,9999,
@@ -1193,32 +1262,35 @@ erro_tensao = (
     comparacao_tensao["MPPT1VOLTAGE"]
 )
 
+metricas_tensao = calcular_metricas_reconstrucao(
+    comparacao_tensao["MPPT1VOLTAGE"],
+    comparacao_tensao["BUSVOLTAGE"],
+    "MPPT1VOLTAGE",
+    "BUSVOLTAGE",
+    "V"
+)
+
+resultados_reconstrucoes.append(metricas_tensao)
+
 print("\n--- VALIDAÇÃO DA RECONSTRUÇÃO DA TENSÃO MPPT ---")
 
 print("Registros avaliados:", len(comparacao_tensao))
 
-print(
-    "Correlação:",
-    round(
-        comparacao_tensao["MPPT1VOLTAGE"].corr(
-            comparacao_tensao["BUSVOLTAGE"]
-        ), 4
-    )
-)
+print("Correlação:", round(metricas_tensao["Correlação"], 4))
 
 print(
     "Erro absoluto médio (V):",
-    round(erro_tensao.abs().mean(), 4)
+    round(metricas_tensao["Erro absoluto médio"], 4)
 )
 
 print(
     "Erro absoluto mediano (V):",
-    round(erro_tensao.abs().median(), 4)
+    round(metricas_tensao["Erro absoluto mediano"], 4)
 )
 
 print(
     "Erro médio (V):",
-    round(erro_tensao.mean(), 4)
+    round(metricas_tensao["Erro médio"], 4)
 )
 
 print("\nDistribuição do erro absoluto (V):")
@@ -1245,6 +1317,16 @@ print(
         (comparacao_tensao["BUSVOLTAGE"] == 0) &
         (comparacao_tensao["MPPT1VOLTAGE"] > 0)
     ).sum()
+)
+
+# Exportação das métricas de validação de ambas as estratégias
+# de potência e da reconstrução da tensão MPPT.
+df_validacao_reconstrucoes = pd.DataFrame(resultados_reconstrucoes)
+
+df_validacao_reconstrucoes.to_csv(
+    TABLES_DIR / "fase_02_validacao_reconstrucoes.csv",
+    index=False,
+    encoding=CSV_ENCODING
 )
 
 # Verificação da disponibilidade da variável auxiliar
