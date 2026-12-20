@@ -192,3 +192,69 @@ for nome, df, coluna in bases_temporais:
     )
 
     print("Dimensões:", df.shape)
+
+# ==================================================
+# 2.4 - REMOÇÃO DE DUPLICIDADES
+# ==================================================
+
+# A EDA identificou apenas duplicatas exatas,
+# sem registros conflitantes para a mesma chave.
+#
+# A remoção evita que medições repetidas distorçam
+# as estatísticas e os cálculos de geração energética.
+#
+# Após a remoção, é verificado a unicidade das chaves
+# para garantir a integridade das bases.
+
+
+def remover_duplicidades(df, nome, chaves):
+
+    registros_antes = len(df)
+
+    df = df.drop_duplicates().reset_index(drop=True)
+
+    registros_depois = len(df)
+
+    duplicatas_removidas = registros_antes - registros_depois
+
+    chaves_repetidas = df.duplicated(
+        subset=chaves
+    ).sum()
+
+    print(f"\n--- REMOÇÃO DE DUPLICIDADES: {nome} ---")
+
+    print("Registros antes:", registros_antes)
+    print("Duplicatas removidas:", duplicatas_removidas)
+    print("Registros depois:", registros_depois)
+    print("Chaves de identificação:", chaves)
+    print("Registros excedentes por chave:", chaves_repetidas)
+    print("Dimensões finais:", df.shape)
+
+    # Registros com a mesma chave e valores diferentes
+    # exigem investigação antes de serem removidos.
+
+    if chaves_repetidas > 0:
+        raise ValueError(
+            f"Foram encontrados registros conflitantes em {nome}."
+        )
+
+    return df
+
+
+df_inversores = remover_duplicidades(
+    df_inversores,
+    "Inversores",
+    ["PSKEY", "DEVICETIME"]
+)
+
+df_estacao = remover_duplicidades(
+    df_estacao,
+    "Estação meteorológica",
+    ["DEVICETIME"]
+)
+
+df_usina = remover_duplicidades(
+    df_usina,
+    "Resumo diário da usina",
+    ["DATA"]
+)
