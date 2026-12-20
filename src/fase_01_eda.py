@@ -24,16 +24,14 @@ from config import (
     EXIBIR_FIGURAS,
 )
 
-# %% [markdown]
-# # Fase 1 - Carga e Análise Exploratória (EDA)
+# ==================================================
+# FASE 1 - CARGA E ANÁLISE EXPLORATÓRIA (EDA)
+# ==================================================
 #
-# ## Objetivo
-#
+# Objetivo:
 # Explorar as três bases de dados da usina solar,
 # identificando suas características, inconsistências
 # e possíveis problemas que orientarão a preparação.
-
-# %%
 
 # Registro do início da execução da análise exploratória.
 inicio_execucao = perf_counter()
@@ -2320,8 +2318,8 @@ print("=" * 60)
 print("\nExecução concluída com sucesso!")
 
 print("Bases analisadas:", len(tabelas))
-print("Figuras disponíveis:", quantidade_figuras)
-print("Tabelas disponíveis:", quantidade_tabelas)
+print("Figuras disponíveis no projeto:", quantidade_figuras)
+print("Tabelas disponíveis no projeto:", quantidade_tabelas)
 
 print(
     f"Tempo total de execução: "

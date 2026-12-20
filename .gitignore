@@ -25,3 +25,4 @@ Thumbs.db
 
 # Logs locais de execução
 /resultado_eda*.txt
+/resultado_data_prep*.txt

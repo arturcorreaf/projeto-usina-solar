@@ -40,6 +40,35 @@ TEMPERATURA_INVALIDA = 3276.7
 # com maior incidência de irradiância solar.
 LIMIAR_IRRADIANCIA_WM2 = 200
 
+# Critérios metodológicos de preparação e qualidade dos dados.
+# A janela noturna é conservadora; não corresponde a um
+# cálculo astronômico exato de nascer e pôr do sol.
+HORA_INICIO_NOTURNO = 21
+HORA_FIM_NOTURNO = 5
+LIMIAR_BAIXA_IRRADIANCIA_WM2 = 10
+
+MIN_LEITURAS_REPETIDAS = 12
+LIMITE_INTERPOLACAO_TEMPERATURA = 3
+LIMITE_INTERPOLACAO_VENTO = 1
+
+# Limite exploratório para investigação de picos extremos.
+# Baseado na descontinuidade observada durante a EDA,
+# não representa um limite físico de irradiância.
+
+LIMIAR_PICO_IRRADIANCIA_WM2 = 1600
+
+# Fator exploratório de discrepância entre picos extremos
+# e as medições auxiliares de irradiância.
+
+FATOR_DISCREPANCIA_PICO = 1.8
+
+# Estimativa específica observada em outubro de 2026
+# em registros cuja potência medida era de 125 kW.
+POTENCIA_ESTIMADA_ARREDONDADA_W = 126_000
+
+# Fator convencional do método do intervalo interquartil.
+FATOR_IQR = 1.5
+
 # Configurações de exportação dos resultados.
 
 # UTF-8 com BOM facilita o reconhecimento dos caracteres
@@ -52,4 +81,4 @@ FIGURE_DPI = 300
 
 # Permite executar a análise com ou sem exibição
 # interativa das figuras.
-EXIBIR_FIGURAS = True
+EXIBIR_FIGURAS = False

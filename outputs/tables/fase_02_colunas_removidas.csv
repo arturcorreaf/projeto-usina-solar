@@ -1,0 +1,26 @@
+﻿Base,Coluna,Classificação,Justificativa
+Inversores,UUID,Completamente vazia,Ausência de informação em todos os registros
+Inversores,DEVICENAME,Completamente vazia,Ausência de informação em todos os registros
+Inversores,DEVFAULTSTATUS,Completamente vazia,Ausência de informação em todos os registros
+Inversores,DEVSTATUS,Completamente vazia,Ausência de informação em todos os registros
+Inversores,COMMUNICATIONDEVSN,Completamente vazia,Ausência de informação em todos os registros
+Inversores,PSID,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Estação meteorológica,TOTALHORIZONTALIRRADIATION,Completamente vazia,Ausência de informação em todos os registros
+Estação meteorológica,TOTALSLOPEIRRADIATION,Completamente vazia,Ausência de informação em todos os registros
+Estação meteorológica,UUID,Completamente vazia,Ausência de informação em todos os registros
+Estação meteorológica,DEVICENAME,Completamente vazia,Ausência de informação em todos os registros
+Estação meteorológica,DEVFAULTSTATUS,Completamente vazia,Ausência de informação em todos os registros
+Estação meteorológica,COMMUNICATIONDEVSN,Completamente vazia,Ausência de informação em todos os registros
+Estação meteorológica,PSKEY,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Estação meteorológica,PSID,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,PSKEY,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,INVERTERACPOWERNORMALIZATION,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,INVERTERACPOWER,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,INSTALLEDPOWEROFPLANT,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,PLANTPOWER,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,DAILYFEEDINENERGY,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,DAILYLOADENERGYCONSUMPPV,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,DAILYPURCHASEDENERGY,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,LOADPOWER,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,DAILYFEEDINENERGYPV,Constante sem nulos,Sem variabilidade neste conjunto de dados
+Resumo diário da usina,PRADIATIONH,Sem definição documentada,Interpretação física não estabelecida; não necessária aos cálculos previstos
