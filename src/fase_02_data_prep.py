@@ -325,3 +325,78 @@ neutralizar_valor_invalido(
     "AMBIENTTEMPERATURE",
     TEMPERATURA_INVALIDA
 )
+
+# --------------------------------------------------
+# 2.5.2 - Investigação da irradiância noturna
+# --------------------------------------------------
+
+# Utilizamos uma janela noturna conservadora para investigar
+# possíveis desvios residuais nas medições de irradiância,
+# evitando os períodos de transição entre dia e noite.
+
+horas = df_estacao["DEVICETIME"].dt.hour
+
+mascara_noturna = (
+    (horas >= 21) |
+    (horas < 5)
+)
+
+colunas_irradiancia = [
+    "TRANSIENTHORIZONTALIRRADIATION",
+    "SLOPETRANSIENTIRRADIATION"
+]
+
+irradiancia_noturna = df_estacao.loc[
+    mascara_noturna,
+    colunas_irradiancia
+]
+
+print("\n--- DIAGNÓSTICO DA IRRADIÂNCIA NOTURNA ---")
+
+print("Quantidade de registros:", len(irradiancia_noturna))
+
+print("\nEstatísticas das leituras noturnas:")
+print(irradiancia_noturna.describe().T.round(4).to_string())
+
+print("\nLeituras positivas:")
+print((irradiancia_noturna > 0).sum())
+
+print("\nLeituras negativas:")
+print((irradiancia_noturna < 0).sum())
+
+print("\nLeituras superiores a 10 W/m²:")
+print((irradiancia_noturna > 10).sum())
+
+# Correção do desvio residual dos sensores na janela noturna.
+# As leituras apresentaram valores positivos de baixa magnitude,
+# incompatíveis com irradiância solar significativa à noite.
+#
+# Substituímos apenas os valores não nulos por zero.
+# As medições fora da janela analisada serão preservadas.
+
+print("\n--- TRATAMENTO DA IRRADIÂNCIA NOTURNA ---")
+
+for coluna in colunas_irradiancia:
+
+    mascara_correcao = (
+        mascara_noturna &
+        df_estacao[coluna].notna() &
+        (df_estacao[coluna] != 0)
+    )
+
+    quantidade_corrigida = mascara_correcao.sum()
+
+    df_estacao.loc[mascara_correcao, coluna] = 0.0
+
+    print(f"\nVariável: {coluna}")
+    print("Leituras corrigidas:", quantidade_corrigida)
+
+    print(
+        "Leituras positivas restantes na janela noturna:",
+        (df_estacao.loc[mascara_noturna, coluna] > 0).sum()
+    )
+
+    print(
+        "Leituras ausentes na janela noturna:",
+        df_estacao.loc[mascara_noturna, coluna].isna().sum()
+    )
