@@ -456,7 +456,9 @@ Nas sequências de potência, foram identificadas:
 | Potência ativa | 0 kW | 16 | 63 |
 | Potência DC | 0 kW | 16 | 63 |
 
-A potência ativa repetida em 125 kW é compatível com a limitação física pela potência nominal AC do inversor (*clipping*). O comportamento simultâneo em 60 kW merece atenção: em 11/10, entre 11h00 e 11h45, os 20 equipamentos apresentaram exatamente esse valor em dez horários consecutivos, totalizando 1.200 kW, ou 48% da potência nominal AC da usina. Trata-se de um indício de limitação sistêmica de geração (*curtailment*), cuja causa será investigada na Fase 4.
+A potência ativa repetida em 125 kW é compatível com a limitação física pela potência nominal AC do inversor (*clipping*). O comportamento simultâneo em 60 kW merece atenção: em 11/10, entre 11h00 e 11h45, os 20 equipamentos apresentaram exatamente esse valor em dez horários consecutivos. O comportamento também foi identificado em 25/10, entre 11h00 e 12h10, reforçando a hipótese de limitação coletiva de geração levantada na Fase 1.
+
+Em ambas as ocorrências, a potência total correspondeu a 1.200 kW, ou 48% da potência nominal AC da usina. A recorrência desse comportamento constitui um indício de limitação sistêmica de geração (*curtailment*), cuja causa e impacto energético serão investigados na Fase 4.
 
 A coerência entre as leituras zeradas também foi avaliada por cruzamento exploratório com a estação meteorológica:
 
