@@ -2318,8 +2318,8 @@ print("=" * 60)
 print("\nExecução concluída com sucesso!")
 
 print("Bases analisadas:", len(tabelas))
-print("Figuras disponíveis:", quantidade_figuras)
-print("Tabelas disponíveis:", quantidade_tabelas)
+print("Figuras disponíveis no projeto:", quantidade_figuras)
+print("Tabelas disponíveis no projeto:", quantidade_tabelas)
 
 print(
     f"Tempo total de execução: "

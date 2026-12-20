@@ -7,6 +7,7 @@
 # garantindo a qualidade dos dados para as etapas de
 # integração, análise de performance e Machine Learning.
 
+from time import perf_counter
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
@@ -38,6 +39,9 @@ from config import (
     DATA_FIM,
     QUANTIDADE_INVERSORES,
 )
+
+# Registro do instante inicial da execução.
+inicio_execucao = perf_counter()
 
 # Os diretórios são criados antes das primeiras exportações.
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -1564,7 +1568,7 @@ series_inversores = {
     ),
     "Tensão MPPT (V)": df_inversores["MPPT1VOLTAGE"],
     "Corrente MPPT (A)": df_inversores["MPPT1CURRENT"],
-    "Resistência de isolamento": (
+    "Resistência de isolamento (kΩ)": (
         df_inversores["ARRAYINSULATIONRESISTANCE"]
     )
 }
@@ -1803,7 +1807,8 @@ potencia_usina = (
             "TOTALACTIVEPOWER",
             lambda valores: valores.sum(min_count=1) / 1000
         ),
-        potencias_validas=("TOTALACTIVEPOWER", "count")
+        potencias_validas=("TOTALACTIVEPOWER", "count"),
+        potencias_reconstruidas=("potencia_reconstruida", "sum")
     )
     .reset_index()
 )
@@ -1853,7 +1858,8 @@ resumo_picos = df_picos_irradiancia[
         "irradiancia_media_intervalo",
         "razao_plano_horizontal",
         "potencia_total_kw",
-        "potencias_validas"
+        "potencias_validas",
+        "potencias_reconstruidas"
     ]
 ].rename(columns={
     "TRANSIENTHORIZONTALIRRADIATION": "Horizontal",
@@ -1863,7 +1869,8 @@ resumo_picos = df_picos_irradiancia[
     "irradiancia_media_intervalo": "Media intervalo",
     "razao_plano_horizontal": "Razao P/H",
     "potencia_total_kw": "Potencia kW",
-    "potencias_validas": "Leituras"
+    "potencias_validas": "Leituras válidas",
+    "potencias_reconstruidas": "Reconstruídas"
 })
 
 print("\nComparação das medições nos horários dos picos:")
@@ -2179,6 +2186,33 @@ for nome_arquivo, df in arquivos_processados.items():
 # ENCERRAMENTO DA FASE 2
 # ==================================================
 
+# Cálculo do tempo total de execução.
+
+tempo_total = perf_counter() - inicio_execucao
+minutos, segundos = divmod(tempo_total, 60)
+
+# Contagem dos arquivos disponíveis nos diretórios
+# de saída, incluindo as fases anteriores.
+
+total_figuras = len(list(FIGURES_DIR.glob("*.png")))
+total_tabelas = len(list(TABLES_DIR.glob("*.csv")))
+
 print("\n" + "=" * 60)
-print("FASE 2 - PREPARAÇÃO DOS DADOS CONCLUÍDA COM SUCESSO")
+print("FASE 2 - PREPARAÇÃO DOS DADOS FINALIZADA")
 print("=" * 60)
+
+print("\nExecução concluída com sucesso!")
+print("Bases tratadas:", len(bases_finais))
+print("Bases exportadas:", len(arquivos_processados))
+print("Figuras disponíveis no projeto:", total_figuras)
+print("Tabelas disponíveis no projeto:", total_tabelas)
+
+print(
+    f"Tempo total de execução: "
+    f"{int(minutos)} min e {segundos:.2f} s"
+)
+
+print("\nDiretórios de saída:")
+print("Figuras:", FIGURES_DIR)
+print("Tabelas:", TABLES_DIR)
+print("Dados processados:", PROCESSED_DIR)
