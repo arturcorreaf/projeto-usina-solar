@@ -708,6 +708,14 @@ tabelas = {
     "Resumo diário da usina": df_usina
 }
 
+# Armazenamento da quantidade inicial de valores ausentes
+# para comparação com os resultados após os tratamentos.
+
+nulos_iniciais = {
+    nome: df.isna().sum()
+    for nome, df in tabelas.items()
+}
+
 for nome, df in tabelas.items():
 
     resumo_nulos = pd.DataFrame({
@@ -1243,3 +1251,225 @@ print(
     "Nulos restantes:",
     df_inversores["MPPT1VOLTAGE"].isna().sum()
 )
+
+# --------------------------------------------------
+# 2.6.6 - Tratamento da irradiância diurna
+# --------------------------------------------------
+
+# A irradiância no plano dos módulos será utilizada
+# diretamente no cálculo do Performance Ratio.
+#
+# Antes de realizar qualquer preenchimento, avaliamos
+# a irradiância horizontal disponível nos horários
+# em que a irradiância no plano está ausente.
+
+irradiancia_ausente = df_estacao.loc[
+    df_estacao["SLOPETRANSIENTIRRADIATION"].isna(),
+    ["DEVICETIME", "TRANSIENTHORIZONTALIRRADIATION"]
+].copy()
+
+print("\n--- DIAGNÓSTICO DA IRRADIÂNCIA AUSENTE ---")
+
+print("Total de valores ausentes:", len(irradiancia_ausente))
+
+print("\nRegistros com irradiância no plano ausente:")
+print(irradiancia_ausente.to_string(index=False))
+
+print("\nEstatísticas da irradiância horizontal correspondente:")
+
+print(
+    irradiancia_ausente[
+        "TRANSIENTHORIZONTALIRRADIATION"
+    ].describe().round(4)
+)
+
+print(
+    "\nLeituras horizontais abaixo de 10 W/m²:",
+    (
+        irradiancia_ausente["TRANSIENTHORIZONTALIRRADIATION"] < 10
+    ).sum()
+)
+
+print(
+    "Leituras horizontais iguais ou superiores a 200 W/m²:",
+    (
+        irradiancia_ausente["TRANSIENTHORIZONTALIRRADIATION"] >= 200
+    ).sum()
+)
+
+# As leituras ausentes em condições de baixa irradiância
+# podem ser interpoladas quando delimitadas por medições
+# válidas igualmente baixas.
+#
+# Foi adotado um limite conservador de 10 W/m² e exigimos
+# continuidade temporal de 5 minutos nos dois lados.
+#
+# Em condições de maior irradiância, os nulos são preservados
+# para evitar distorções no cálculo do Performance Ratio.
+
+coluna_irradiancia = "SLOPETRANSIENTIRRADIATION"
+
+irradiancia_anterior = df_estacao[coluna_irradiancia].shift(1)
+irradiancia_seguinte = df_estacao[coluna_irradiancia].shift(-1)
+
+intervalo_anterior = (
+    df_estacao["DEVICETIME"] -
+    df_estacao["DEVICETIME"].shift(1)
+)
+
+intervalo_seguinte = (
+    df_estacao["DEVICETIME"].shift(-1) -
+    df_estacao["DEVICETIME"]
+)
+
+intervalo_esperado = pd.Timedelta(minutes=INTERVALO_MINUTOS)
+
+nulos_irradiancia_antes = (
+    df_estacao[coluna_irradiancia].isna().sum()
+)
+
+# Seleção de lacunas isoladas em condições de baixa irradiância.
+
+mascara_irradiancia = (
+    df_estacao[coluna_irradiancia].isna() &
+    df_estacao["TRANSIENTHORIZONTALIRRADIATION"].between(0, 10) &
+    irradiancia_anterior.between(0, 10) &
+    irradiancia_seguinte.between(0, 10) &
+    (intervalo_anterior == intervalo_esperado) &
+    (intervalo_seguinte == intervalo_esperado)
+)
+
+# Identificação das leituras preenchidas, incluindo
+# o preenchimento noturno realizado anteriormente.
+
+df_estacao["irradiancia_plano_preenchida"] = (
+    mascara_nulos_noturnos | mascara_irradiancia
+)
+
+# Interpolação linear entre as duas leituras vizinhas.
+
+df_estacao.loc[
+    mascara_irradiancia,
+    coluna_irradiancia
+] = (
+    (
+        irradiancia_anterior +
+        irradiancia_seguinte
+    ) / 2
+).loc[mascara_irradiancia]
+
+# Verificação dos resultados.
+
+print("\n--- TRATAMENTO DA IRRADIÂNCIA DIURNA ---")
+
+print("Nulos antes:", nulos_irradiancia_antes)
+
+print(
+    "Valores interpolados:",
+    mascara_irradiancia.sum()
+)
+
+print(
+    "Nulos restantes:",
+    df_estacao[coluna_irradiancia].isna().sum()
+)
+
+print("\nLeituras interpoladas:")
+
+print(
+    df_estacao.loc[
+        mascara_irradiancia,
+        [
+            "DEVICETIME",
+            "TRANSIENTHORIZONTALIRRADIATION",
+            coluna_irradiancia
+        ]
+    ].to_string(index=False)
+)
+
+# --------------------------------------------------
+# 2.6.7 - Decisão sobre os valores ausentes remanescentes
+# --------------------------------------------------
+
+# Após a aplicação das técnicas de preenchimento,
+# permaneceram alguns valores ausentes cuja recuperação
+# não apresentou evidências suficientes de confiabilidade.
+#
+# Esses registros serão preservados nas bases
+# preparadas, evitando a perda de outras medições válidas.
+#
+# A exclusão será realizada seletivamente nas próximas
+# fases, considerando as variáveis necessárias para
+# cada análise ou modelo de Machine Learning.
+#
+# Essa estratégia evita imputações artificiais que
+# poderiam mascarar falhas operacionais ou distorcer
+# os indicadores de desempenho da usina.
+
+# --------------------------------------------------
+# 2.6.8 - Validação final dos valores ausentes
+# --------------------------------------------------
+
+tabelas_finais = {
+    "Inversores": df_inversores,
+    "Estação meteorológica": df_estacao,
+    "Resumo diário da usina": df_usina
+}
+
+resultados_tratamento = []
+
+for nome, df in tabelas_finais.items():
+
+    nulos_finais = df.isna().sum()
+
+    for coluna, quantidade in nulos_iniciais[nome].items():
+
+        if quantidade > 0:
+
+            restantes = nulos_finais[coluna]
+            preenchidos = quantidade - restantes
+
+            resultados_tratamento.append({
+                "Base": nome,
+                "Variável": coluna,
+                "Nulos iniciais": quantidade,
+                "Preenchidos": preenchidos,
+                "Nulos restantes": restantes,
+                "Recuperação (%)": round(
+                    preenchidos / quantidade * 100, 2
+                )
+            })
+
+df_resumo_tratamento = pd.DataFrame(resultados_tratamento)
+
+print("\n--- RESUMO FINAL DO TRATAMENTO DOS VALORES AUSENTES ---")
+
+print(df_resumo_tratamento.to_string(index=False))
+
+total_inicial = df_resumo_tratamento["Nulos iniciais"].sum()
+total_preenchido = df_resumo_tratamento["Preenchidos"].sum()
+total_restante = df_resumo_tratamento["Nulos restantes"].sum()
+
+print("\n--- BALANÇO GERAL ---")
+
+print("Total inicial de valores ausentes:", total_inicial)
+print("Total de valores preenchidos:", total_preenchido)
+print("Total de valores ausentes restantes:", total_restante)
+
+print(
+    "Percentual de recuperação:",
+    round(total_preenchido / total_inicial * 100, 2),
+    "%"
+)
+
+print("\n--- DIMENSÕES APÓS O TRATAMENTO ---")
+
+for nome, df in tabelas_finais.items():
+
+    print(f"\n{nome}")
+    print("Dimensões:", df.shape)
+
+    print(
+        "Registros com valores ausentes:",
+        df.isna().any(axis=1).sum()
+    )
