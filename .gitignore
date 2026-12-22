@@ -23,6 +23,5 @@ Thumbs.db
 # Variáveis de ambiente
 .env
 
-# Logs locais de execução
-/resultado_eda*.txt
-/resultado_data_prep*.txt
+# Resultados locais de execução
+/resultado_*.txt
