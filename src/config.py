@@ -44,6 +44,10 @@ LIMIAR_IRRADIANCIA_WM2 = 200
 # a potência instalada dos inversores, conforme o enunciado.
 LIMIAR_IRRADIACAO_ACUMULADA_WHM2 = 500
 
+# Limite de Performance Ratio para classificação
+# de baixa performance, conforme o enunciado.
+LIMIAR_PR_BAIXA_PERFORMANCE = 0.70
+
 # Critérios metodológicos de preparação e qualidade dos dados.
 # A janela noturna é conservadora; não corresponde a um
 # cálculo astronômico exato de nascer e pôr do sol.

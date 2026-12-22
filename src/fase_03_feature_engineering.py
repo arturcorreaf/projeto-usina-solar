@@ -10,6 +10,7 @@
 from time import perf_counter
 
 import pandas as pd
+import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 
@@ -21,7 +22,9 @@ from config import (
     DATA_INICIO,
     DATA_FIM,
     QUANTIDADE_INVERSORES,
-    LIMIAR_IRRADIACAO_ACUMULADA_WHM2
+    LIMIAR_IRRADIACAO_ACUMULADA_WHM2,
+    LIMIAR_IRRADIANCIA_WM2,
+    LIMIAR_PR_BAIXA_PERFORMANCE,
 )
 
 # Registro do instante inicial da execução.
@@ -414,6 +417,170 @@ print("Dimensões da base integrada:", df_integrado.shape)
 
 df_potencia_instalada.to_csv(
     TABLES_DIR / "fase_03_potencia_instalada_inversores.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# ==================================================
+# 3.4 - CRIAÇÃO DOS ATRIBUTOS OBRIGATÓRIOS
+# ==================================================
+
+# Conversão da potência ativa de W para kW,
+# mantendo a unidade original na coluna do SCADA.
+
+df_integrado["potencia_ativa_kw"] = (
+    df_integrado["TOTALACTIVEPOWER"] / 1000
+)
+
+# Representação numérica do horário da leitura.
+
+df_integrado["hora_decimal"] = (
+    df_integrado["DEVICETIME"].dt.hour +
+    df_integrado["DEVICETIME"].dt.minute / 60
+)
+
+# O PR é calculado somente nos intervalos com
+# irradiância igual ou superior a 200 W/m².
+#
+# São exigidas medições válidas de potência e
+# irradiância, além de capacidade instalada positiva.
+# Valores ausentes ou denominadores inválidos não
+# devem produzir indicadores artificiais de desempenho.
+
+irradiancia = df_integrado["SLOPETRANSIENTIRRADIATION"]
+potencia = df_integrado["potencia_ativa_kw"]
+capacidade = df_integrado["potencia_instalada_kwp"]
+
+irradiancia_valida = (
+    np.isfinite(irradiancia) &
+    (irradiancia >= 0)
+)
+
+mascara_janela_diurna = (
+    irradiancia_valida &
+    (irradiancia >= LIMIAR_IRRADIANCIA_WM2)
+)
+
+mascara_pr_valido = (
+    mascara_janela_diurna &
+    np.isfinite(potencia) &
+    (potencia >= 0) &
+    np.isfinite(capacidade) &
+    (capacidade > 0)
+)
+
+# Potência de referência em kW, considerando
+# a capacidade instalada e a irradiância disponível.
+
+denominador_pr = (
+    capacidade * irradiancia / 1000
+)
+
+# O denominador é utilizado somente quando válido,
+# evitando divisões por zero e resultados infinitos.
+
+df_integrado["pr_intervalo"] = (
+    potencia.where(mascara_pr_valido) /
+    denominador_pr.where(mascara_pr_valido)
+)
+
+# Criação da variável-alvo binária:
+# 1 = baixa performance (PR inferior a 0,70).
+# 0 = performance normal (PR igual ou superior a 0,70).
+#
+# Registros sem PR válido permanecem sem classificação,
+# evitando classificá-los incorretamente como normais.
+
+df_integrado["baixa_performance"] = pd.Series(
+    pd.NA,
+    index=df_integrado.index,
+    dtype="Int8"
+)
+
+mascara_pr_calculado = df_integrado["pr_intervalo"].notna()
+
+df_integrado.loc[
+    mascara_pr_calculado,
+    "baixa_performance"
+] = (
+    df_integrado.loc[
+        mascara_pr_calculado,
+        "pr_intervalo"
+    ] < LIMIAR_PR_BAIXA_PERFORMANCE
+).astype("int8")
+
+# Auditoria da cobertura do cálculo do PR.
+# As categorias são mutuamente exclusivas.
+
+df_cobertura_pr = pd.DataFrame({
+    "Situacao": [
+        "Irradiância ausente ou inválida",
+        "Irradiância abaixo do limite",
+        "Janela diurna com demais dados inválidos",
+        "PR calculado"
+    ],
+    "Quantidade": [
+        (~irradiancia_valida).sum(),
+        (irradiancia_valida & ~mascara_janela_diurna).sum(),
+        (mascara_janela_diurna & ~mascara_pr_valido).sum(),
+        mascara_pr_calculado.sum()
+    ]
+})
+
+df_cobertura_pr["Percentual (%)"] = (
+    df_cobertura_pr["Quantidade"] / len(df_integrado) * 100
+).round(4)
+
+print("\n--- COBERTURA DO CÁLCULO DO PR ---")
+print(df_cobertura_pr.to_string(index=False))
+
+# Valores de PR superiores a 1 não são limitados
+# automaticamente, pois devem ser avaliados considerando
+# as condições físicas e a precisão das medições.
+
+print("\n--- ESTATÍSTICAS DO PERFORMANCE RATIO ---")
+print(df_integrado["pr_intervalo"].describe())
+
+print(
+    "\nValores de PR superiores a 1:",
+    (df_integrado["pr_intervalo"] > 1).sum()
+)
+
+print("\n--- VALIDAÇÃO DOS ATRIBUTOS CRIADOS ---")
+
+print(
+    "Valores infinitos de PR:",
+    np.isinf(df_integrado["pr_intervalo"]).sum()
+)
+
+print(
+    "Registros classificados:",
+    df_integrado["baixa_performance"].notna().sum()
+)
+
+print(
+    "Registros sem classificação:",
+    df_integrado["baixa_performance"].isna().sum()
+)
+
+print("Dimensões da base integrada:", df_integrado.shape)
+
+# Validação da consistência dos indicadores.
+
+if (
+    np.isinf(df_integrado["pr_intervalo"]).any()
+    or (df_integrado["pr_intervalo"] < 0).any()
+    or df_cobertura_pr["Quantidade"].sum() != len(df_integrado)
+    or not df_integrado["pr_intervalo"].notna().equals(
+        df_integrado["baixa_performance"].notna()
+    )
+):
+    raise ValueError("Inconsistências nos atributos calculados.")
+
+# Exportação do diagnóstico de cobertura do PR.
+
+df_cobertura_pr.to_csv(
+    TABLES_DIR / "fase_03_cobertura_pr.csv",
     index=False,
     encoding=CSV_ENCODING
 )
