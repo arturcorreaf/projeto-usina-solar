@@ -541,12 +541,66 @@ print(df_cobertura_pr.to_string(index=False))
 # automaticamente, pois devem ser avaliados considerando
 # as condições físicas e a precisão das medições.
 
+# Consolidação das estatísticas do Performance Ratio.
+# A exportação permite consultar os indicadores e
+# referenciá-los diretamente na documentação do projeto.
+
+estatisticas_pr = df_integrado["pr_intervalo"].describe()
+
+quantidade_pr_superior_um = (
+    df_integrado["pr_intervalo"] > 1
+).sum()
+
+percentual_pr_superior_um = (
+    quantidade_pr_superior_um / estatisticas_pr["count"] * 100
+)
+
 print("\n--- ESTATÍSTICAS DO PERFORMANCE RATIO ---")
-print(df_integrado["pr_intervalo"].describe())
+print(estatisticas_pr)
 
 print(
     "\nValores de PR superiores a 1:",
-    (df_integrado["pr_intervalo"] > 1).sum()
+    quantidade_pr_superior_um
+)
+
+print(
+    f"Percentual de PR superior a 1: "
+    f"{percentual_pr_superior_um:.4f}%"
+)
+
+df_estatisticas_pr = pd.DataFrame({
+    "Indicador": [
+        "Registros com PR calculado",
+        "Média",
+        "Desvio padrão",
+        "Mínimo",
+        "Primeiro quartil (25%)",
+        "Mediana (50%)",
+        "Terceiro quartil (75%)",
+        "Máximo",
+        "Registros com PR superior a 1",
+        "Percentual de PR superior a 1 (%)"
+    ],
+    "Valor": [
+        estatisticas_pr["count"],
+        estatisticas_pr["mean"],
+        estatisticas_pr["std"],
+        estatisticas_pr["min"],
+        estatisticas_pr["25%"],
+        estatisticas_pr["50%"],
+        estatisticas_pr["75%"],
+        estatisticas_pr["max"],
+        quantidade_pr_superior_um,
+        percentual_pr_superior_um
+    ]
+})
+
+# Exportação das estatísticas para documentação.
+
+df_estatisticas_pr.to_csv(
+    TABLES_DIR / "fase_03_estatisticas_pr.csv",
+    index=False,
+    encoding=CSV_ENCODING
 )
 
 print("\n--- VALIDAÇÃO DOS ATRIBUTOS CRIADOS ---")
@@ -997,6 +1051,10 @@ print(
 # Consolidação das métricas de comparação.
 # São utilizados somente pares com valores disponíveis,
 # evitando comparar períodos diferentes.
+#
+# As diferenças e os erros de energia são expressos
+# em kWh, enquanto os erros de PR são expressos
+# em pontos percentuais (p.p.).
 
 resultados_validacao_scada = []
 
@@ -1018,6 +1076,7 @@ for metodo in ["contador", "potencia"]:
         "Indicador": "Energia mensal",
         "Metodo": metodo,
         "Unidade": "kWh",
+        "Unidade do erro": "kWh",
         "Dias comparados": len(energia_comparacao),
         "SCADA": energia_comparacao["energia_scada_kwh"].sum(
             min_count=1
@@ -1045,6 +1104,7 @@ for metodo in ["contador", "potencia"]:
         "Indicador": "PR médio diário",
         "Metodo": metodo,
         "Unidade": "%",
+        "Unidade do erro": "p.p.",
         "Dias comparados": len(pr_comparacao),
         "SCADA": pr_comparacao["pr_scada"].mean() * 100,
         "Calculado": pr_comparacao[f"pr_{metodo}"].mean() * 100,
