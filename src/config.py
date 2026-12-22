@@ -40,6 +40,10 @@ TEMPERATURA_INVALIDA = 3276.7
 # com maior incidência de irradiância solar.
 LIMIAR_IRRADIANCIA_WM2 = 200
 
+# Limite mínimo de irradiação acumulada para estimar
+# a potência instalada dos inversores, conforme o enunciado.
+LIMIAR_IRRADIACAO_ACUMULADA_WHM2 = 500
+
 # Critérios metodológicos de preparação e qualidade dos dados.
 # A janela noturna é conservadora; não corresponde a um
 # cálculo astronômico exato de nascer e pôr do sol.

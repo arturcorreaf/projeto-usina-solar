@@ -20,7 +20,8 @@ from config import (
     CSV_ENCODING,
     DATA_INICIO,
     DATA_FIM,
-    QUANTIDADE_INVERSORES
+    QUANTIDADE_INVERSORES,
+    LIMIAR_IRRADIACAO_ACUMULADA_WHM2
 )
 
 # Registro do instante inicial da execução.
@@ -283,3 +284,136 @@ if (
     or duplicatas_integracao > 0
 ):
     raise ValueError("Inconsistências na integração das bases.")
+
+# ==================================================
+# 3.3 - ESTIMATIVA DA POTÊNCIA INSTALADA POR INVERSOR
+# ==================================================
+
+# Conforme a seção 4.4 do enunciado, a potência
+# instalada é estimada pela razão entre a energia
+# teórica acumulada e a irradiação acumulada no plano.
+#
+# São consideradas somente leituras com irradiação
+# acumulada superior ao limite de 500 Wh/m².
+# A mediana reduz a influência de valores extremos
+# e de imprecisões nos contadores acumulados.
+
+mascara_estimativa = (
+    (
+        df_integrado["SLOPEDAILYIRRADIATION"]
+        > LIMIAR_IRRADIACAO_ACUMULADA_WHM2
+    ) &
+    (df_integrado["DAILYYIELDTHEORETICAL"] > 0)
+)
+
+df_estimativa_potencia = df_integrado.loc[
+    mascara_estimativa,
+    [
+        "PSKEY",
+        "DAILYYIELDTHEORETICAL",
+        "SLOPEDAILYIRRADIATION"
+    ]
+].copy()
+
+# Cálculo da potência instalada estimada por leitura.
+
+df_estimativa_potencia["potencia_estimada_kwp"] = (
+    df_estimativa_potencia["DAILYYIELDTHEORETICAL"] /
+    df_estimativa_potencia["SLOPEDAILYIRRADIATION"]
+)
+
+# Exclusão de eventuais resultados não finitos.
+
+df_estimativa_potencia["potencia_estimada_kwp"] = (
+    df_estimativa_potencia["potencia_estimada_kwp"]
+    .replace([float("inf"), -float("inf")], float("nan"))
+)
+
+df_estimativa_potencia = df_estimativa_potencia.dropna(
+    subset=["potencia_estimada_kwp"]
+)
+
+# Consolidação das estimativas por inversor.
+# A mediana é utilizada como capacidade instalada,
+# enquanto as demais estatísticas permitem avaliar
+# a consistência das estimativas individuais.
+
+df_potencia_instalada = (
+    df_estimativa_potencia.groupby("PSKEY")
+    .agg(
+        quantidade_leituras=("potencia_estimada_kwp", "count"),
+        potencia_instalada_kwp=("potencia_estimada_kwp", "median"),
+        minimo_kwp=("potencia_estimada_kwp", "min"),
+        maximo_kwp=("potencia_estimada_kwp", "max"),
+        desvio_padrao_kwp=("potencia_estimada_kwp", "std")
+    )
+    .reset_index()
+)
+
+# Validação das estimativas de potência instalada.
+
+if (
+    len(df_potencia_instalada) != QUANTIDADE_INVERSORES
+    or df_potencia_instalada["potencia_instalada_kwp"].isna().any()
+    or (df_potencia_instalada["potencia_instalada_kwp"] <= 0).any()
+):
+    raise ValueError("Estimativas de potência instalada inválidas.")
+
+# Associação da capacidade instalada às leituras
+# de cada equipamento, preservando todos os registros.
+# Os valores não são arredondados antes dos cálculos de PR.
+
+df_integrado["potencia_instalada_kwp"] = (
+    df_integrado["PSKEY"].map(
+        df_potencia_instalada.set_index("PSKEY")[
+            "potencia_instalada_kwp"
+        ]
+    )
+)
+
+# Cálculo da capacidade instalada total da usina.
+
+potencia_instalada_total_kwp = (
+    df_potencia_instalada["potencia_instalada_kwp"].sum()
+)
+
+print("\n--- ESTIMATIVA DA POTÊNCIA INSTALADA ---")
+
+print(
+    "Leituras utilizadas na estimativa:",
+    len(df_estimativa_potencia)
+)
+
+print(
+    df_potencia_instalada.round(4).to_string(index=False)
+)
+
+print("\n--- CAPACIDADE INSTALADA DA USINA ---")
+
+print("Inversores com estimativas:", len(df_potencia_instalada))
+
+print(
+    f"Potência instalada total: "
+    f"{potencia_instalada_total_kwp:.2f} kWp"
+)
+
+print(
+    f"Potência instalada total: "
+    f"{potencia_instalada_total_kwp / 1000:.4f} MWp"
+)
+
+print(
+    "Valores ausentes de potência instalada:",
+    df_integrado["potencia_instalada_kwp"].isna().sum()
+)
+
+print("Dimensões da base integrada:", df_integrado.shape)
+
+# Exportação das estimativas para documentação e
+# utilização nas análises de desempenho posteriores.
+
+df_potencia_instalada.to_csv(
+    TABLES_DIR / "fase_03_potencia_instalada_inversores.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
