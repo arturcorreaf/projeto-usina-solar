@@ -2,7 +2,7 @@
 
 Projeto avaliativo de **Machine Learning e Visão Computacional — SCTEC/SENAI 2026**.
 
-**Status do projeto:** Fases 1 e 2 concluídas. Próxima etapa: integração dos dados e Feature Engineering.
+**Status do projeto:** Fases 1, 2 e 3 concluídas. Próxima etapa: correlação clima × geração e análise de performance.
 
 ## Sobre o Projeto
 
@@ -10,7 +10,7 @@ Este projeto tem como objetivo analisar a produção e a performance de uma usin
 
 A proposta consiste em desenvolver um pipeline completo de Ciência de Dados, desde a exploração e preparação dos dados até a implementação de modelos de Machine Learning, buscando identificar perdas de geração, diagnosticar problemas nos inversores e detectar automaticamente períodos de baixa performance.
 
-A análise considera uma usina composta por 20 inversores string, com potência nominal de 125 kW cada (2.500 kW AC no total) e aproximadamente 3 MWp de módulos fotovoltaicos. A potência DC instalada de cada inversor será estimada na Fase 3.
+A análise considera uma usina composta por 20 inversores string, com potência nominal de 125 kW cada (2.500 kW AC no total) e aproximadamente 3 MWp de módulos fotovoltaicos. Na Fase 3, a potência DC instalada foi estimada em **2.975,70 kWp (2,9757 MWp)**, distribuída em quatro grupos de capacidade por inversor, com relação DC/AC de aproximadamente 1,19.
 
 ### Objetivos
 
@@ -57,12 +57,13 @@ O projeto é desenvolvido em Python, utilizando as seguintes ferramentas:
 ```text
 projeto-usina-solar/
 ├── outputs/
-│   ├── figures/            # Gráficos gerados pelas análises
-│   └── tables/             # Tabelas e resultados exportados
+│   ├── figures/                        # Gráficos gerados pelas análises
+│   └── tables/                         # Tabelas e resultados exportados
 ├── src/
-│   ├── config.py           # Configurações gerais do projeto
-│   ├── fase_01_eda.py      # Carga e análise exploratória
-│   └── fase_02_data_prep.py # Tratamento e limpeza dos dados
+│   ├── config.py                       # Configurações gerais do projeto
+│   ├── fase_01_eda.py                  # Carga e análise exploratória
+│   ├── fase_02_data_prep.py            # Tratamento e limpeza dos dados
+│   └── fase_03_feature_engineering.py  # Integração e engenharia de atributos
 ├── .gitignore
 ├── README.md
 ├── report.md
@@ -72,7 +73,7 @@ projeto-usina-solar/
 O diretório `data/` é utilizado localmente e não integra a estrutura versionada.
 
 - `data/raw/`: armazena os três CSVs originais fornecidos pelo curso.
-- `data/processed/`: criado automaticamente pela Fase 2 para armazenar os três CSVs tratados.
+- `data/processed/`: criado automaticamente pela Fase 2 para armazenar os três CSVs tratados e, após a Fase 3, a base integrada com os atributos calculados.
 
 Os arquivos originais permanecem inalterados.
 
@@ -90,7 +91,7 @@ Carregamento das três bases de dados, análise estatística descritiva, identif
 Remoção de colunas sem informação útil e duplicidades, conversão de datas, tratamento de leituras inválidas e ausentes, investigação de sensores travados e outliers, validação e exportação das bases tratadas.
 
 ### Fase 3 — Integração e Feature Engineering
-Integração das tabelas de telemetria e meteorologia, criação de novas variáveis e cálculo dos indicadores necessários para as etapas seguintes.
+Integração temporal das bases de inversores e meteorologia, estimativa da potência instalada, criação dos cinco atributos obrigatórios, análise da distribuição da variável-alvo, validação dos indicadores diários contra o SCADA e exportação da base integrada.
 
 ### Fase 4 — Correlação Clima × Geração e Análise de Performance
 Análise das relações entre as condições meteorológicas e a geração de energia, cálculo do PR por inversor e identificação de equipamentos com problemas.
@@ -201,6 +202,70 @@ permanece entre 0 e 125 kW por inversor.
 As conclusões detalhadas, as regras de tratamento e as limitações estão
 documentadas no relatório técnico.
 
+### Fase 3 — Integração e Feature Engineering
+
+A integração temporal preservou os registros dos inversores e permitiu
+calcular os atributos de desempenho definidos no enunciado, incluindo o
+Performance Ratio por intervalo e a variável-alvo de baixa performance.
+
+#### Principais resultados
+
+| Indicador | Resultado |
+| --- | ---: |
+| Dimensões da base integrada | 90.540 × 42 |
+| Correspondência meteorológica | 99,7349% |
+| Registros sem correspondência meteorológica | 240 |
+| Potência instalada DC estimada | 2.975,70 kWp |
+| Relação DC/AC | 1,19 |
+| Atributos obrigatórios criados | 5 |
+| Registros com PR calculado | 53.440 |
+| PR médio por intervalo | 79,13% |
+| PR mediano por intervalo | 81,74% |
+| Performance normal (classe 0) | 49.080 (91,84%) |
+| Baixa performance (classe 1) | 4.360 (8,16%) |
+| Registros sem classificação | 37.100 |
+| Validações finais aprovadas | 11 de 11 |
+
+#### Principais decisões e achados
+
+- A junção à esquerda (`left join`) preservou todos os registros dos
+  inversores. Os 240 registros sem correspondência meteorológica concentram-se
+  em 12 horários de 27/10, associados à lacuna identificada na Fase 1.
+- Foram identificados quatro grupos de capacidade instalada. O inversor
+  `2093517_1_10_3`, com menor potência média na EDA, também possui a menor
+  capacidade DC (113,36 kWp). A potência absoluta não deve ser utilizada
+  isoladamente para diagnosticar falhas.
+- O PR foi calculado somente com irradiância no plano igual ou superior a
+  200 W/m² e dados válidos. Os 176 valores de PR superiores a 1 (0,3293%)
+  foram preservados para investigação; registros inelegíveis permaneceram
+  sem PR e sem classificação.
+- A variável-alvo apresenta desbalanceamento de aproximadamente 11,26
+  registros de performance normal para cada registro de baixa performance.
+  O baixo PR não implica necessariamente defeito: eventos como clipping
+  no limite nominal podem afetar o rótulo.
+- O contador acumulado reproduziu a energia mensal do SCADA (352,76 MWh).
+  A integração da potência subestimou esse total em 1.665,68 kWh; uma
+  lacuna simultânea de transmissão nos 20 inversores em 15/10 explica
+  aproximadamente 98,10% da divergência. Trata-se de energia não capturada
+  pela integração, e não de uma perda real de geração demonstrada.
+
+A validação contra o SCADA demonstra a consistência dos cálculos, não uma
+validação independente da precisão dos sensores. Os critérios de cálculo,
+a investigação da lacuna e as limitações relacionadas ao rótulo e ao
+vazamento de dados estão detalhados no [relatório técnico](report.md).
+
+#### Base integrada
+
+| Arquivo | Dimensões | Valores ausentes (células) |
+| --- | ---: | ---: |
+| `base_integrada_5min.csv` | 90.540 × 42 | 77.326 |
+
+A base integrada preserva as chaves originais, sem duplicatas ou chaves
+nulas, bem como os indicadores de rastreabilidade da Fase 2. A maior parte
+das células ausentes corresponde ao PR e à variável-alvo dos registros
+inelegíveis. Os filtros para análise e modelagem serão aplicados conforme
+os objetivos de cada fase.
+
 ### Resultados das próximas fases
 
 Os diagnósticos definitivos dos inversores, as estimativas
@@ -220,8 +285,9 @@ O relatório será atualizado ao longo do desenvolvimento, reunindo os principai
 
 ## Dicionário de Dados
 
-O dicionário abaixo reúne as variáveis SCADA preservadas nas bases tratadas,
-com suas descrições e unidades, conforme a seção 4 do enunciado do projeto.
+O dicionário abaixo reúne as variáveis SCADA preservadas nas bases tratadas
+e os atributos criados nas Fases 2 e 3, com suas descrições e unidades,
+conforme a seção 4 do enunciado do projeto.
 Os nomes originais, inclusive as grafias `VIELD` e `REACTVE`, foram mantidos
 para assegurar a rastreabilidade.
 
@@ -280,7 +346,7 @@ Base de origem: `usina_diario_out2026.csv`.
 | `PLANTTOTALVIELD`, `INVERTERTOTALVIELD`, `TOTALLOADCONSUMPTION` | Energia acumulada desde a instalação, ao fim do dia. | Wh |
 | `DAILYIRRADIATION` | Irradiação diária no plano dos módulos. | Wh/m² |
 | `DAILYVIELDTH` | Energia teórica diária da usina. | Wh |
-| `PLANTPR`, `INVERTERPR` | Performance Ratio diário calculado pelo SCADA. | Razão (0 a 1) |
+| `PLANTPR`, `INVERTERPR` | Performance Ratio diário calculado pelo SCADA. | Razão adimensional |
 | `PLANTEQUIVALENTHOURS`, `DAILYEQUIVALENTHOURSOFINVERTER` | Horas equivalentes de geração (energia ÷ potência instalada). | kWh/kWp |
 | `PLANTAMBIENTTEMPERATURE` | Temperatura ambiente média no período diurno. | °C |
 
@@ -302,23 +368,37 @@ Estas quatro variáveis foram efetivamente criadas durante a preparação dos da
 | `irradiancia_pico_suspeito` | Estação meteorológica | Indica leitura de irradiância no plano neutralizada como nulo após a investigação de um pico suspeito. | Booleano |
 
 Nessas colunas, `True` indica a aplicação do tratamento específico, e `False`
-indica que esse tratamento não foi aplicado. Os indicadores permitem distinguir
+indica que esse tratamento não foi aplicado. Na base integrada, os indicadores
+da estação meteorológica permanecem ausentes quando não há correspondência
+temporal, o que não equivale a `False`. Os indicadores permitem distinguir
 medições observadas de valores reconstruídos ou tratados nas análises posteriores.
 Na modelagem, será avaliado o risco de vazamento de dados associado às variáveis
 auxiliares utilizadas na reconstrução.
 
-### Colunas calculadas obrigatórias — previstas para a Fase 3
+### Colunas calculadas obrigatórias — Fase 3
 
-As variáveis a seguir estão previstas na seção 4.4 do enunciado e ainda não foram
-implementadas nas bases tratadas da Fase 2.
+As cinco variáveis definidas na seção 4.4 do enunciado foram implementadas
+na base integrada `base_integrada_5min.csv`.
 
-| Variável | Descrição e cálculo previsto | Unidade |
+| Variável | Descrição e cálculo | Unidade |
 | --- | --- | --- |
-| `potencia_instalada_kwp` | Capacidade DC estimada por inversor: mediana de `DAILYYIELDTHEORETICAL / SLOPEDAILYIRRADIATION`, utilizando leituras com irradiação acumulada acima de 500 Wh/m². | kWp |
-| `potencia_ativa_kw` | Potência ativa convertida de W para kW pela divisão por 1.000. | kW |
-| `pr_intervalo` | Razão entre potência ativa em kW e potência esperada pela capacidade DC e irradiância (kWp × POA / 1.000), quando POA ≥ 200 W/m² e os dados necessários forem válidos. | Razão adimensional |
-| `baixa_performance` | Indicador binário: 1 quando o PR válido for inferior a 0,70; 0 nos demais casos com PR válido. Registros sem PR válido não devem receber automaticamente a classe normal. | 0 ou 1 |
-| `hora_decimal` | Horário da leitura em horas decimais (hora + minuto / 60). | h |
+| `potencia_instalada_kwp` | Capacidade DC estimada por inversor: mediana de `DAILYYIELDTHEORETICAL / SLOPEDAILYIRRADIATION`, considerando irradiação acumulada superior a 500 Wh/m², energia teórica positiva e resultados finitos. | kWp |
+| `potencia_ativa_kw` | Potência ativa convertida de W para kW: `TOTALACTIVEPOWER / 1000`. Valores ausentes são preservados. | kW |
+| `pr_intervalo` | Performance Ratio por intervalo: `potencia_ativa_kw / (potencia_instalada_kwp * SLOPETRANSIENTIRRADIATION / 1000)`. Calculado somente com POA ≥ 200 W/m², potência finita e não negativa e capacidade finita e positiva. | Razão adimensional |
+| `baixa_performance` | Variável-alvo binária: 1 quando o PR válido é inferior a 0,70; 0 quando é igual ou superior a 0,70. Registros sem PR válido permanecem sem classificação. | 0 ou 1 (ou ausente) |
+| `hora_decimal` | Hora da leitura em representação numérica: hora + minuto / 60, obtida de `DEVICETIME`. | h |
+
+A base integrada possui granularidade de cinco minutos nos horários observados,
+com uma linha por combinação de `PSKEY` e `DEVICETIME`. Contém as 27 colunas
+da base tratada de inversores, 10 colunas meteorológicas adicionais (a chave
+temporal é compartilhada) e os cinco atributos acima, totalizando 42 colunas.
+O resumo diário da usina permanece em uma base separada, utilizada para
+validar os indicadores agregados.
+
+Os atributos de desempenho não recebem valores artificiais para substituir
+medições inválidas. O próprio PR e as variáveis capazes de reproduzir
+diretamente o alvo deverão ser avaliados quanto ao vazamento de dados antes
+da construção dos modelos de classificação.
 
 O dicionário será atualizado conforme a implementação e a validação das próximas fases.
 
@@ -372,25 +452,37 @@ Os comandos devem ser executados a partir da raiz do repositório.
 |---|---|
 | Fase 1 - Análise Exploratória | `python src/fase_01_eda.py` |
 | Fase 2 - Tratamento e Limpeza | `python src/fase_02_data_prep.py` |
+| Fase 3 - Integração e Feature Engineering | `python src/fase_03_feature_engineering.py` |
 
 Execute as fases na ordem apresentada. A Fase 2 carrega os CSVs originais
-de `data/raw/` e não depende dos arquivos exportados pela EDA.
+de `data/raw/` e não depende dos arquivos exportados pela EDA. A Fase 3
+depende das três bases tratadas geradas pela Fase 2, que devem estar
+disponíveis em `data/processed/` antes de sua execução.
 
 Os resultados são exportados automaticamente para os diretórios
-`outputs/figures/` e `outputs/tables/`. Após executar as duas fases em
-diretórios de saída sem arquivos de outras fases, são geradas 10 figuras e
-31 tabelas de evidências (7 figuras e 22 tabelas da Fase 1; 3 figuras e
-9 tabelas da Fase 2).
+`outputs/figures/` e `outputs/tables/`. Após executar as três fases em
+diretórios de saída sem arquivos de outras fases, são geradas 11 figuras e
+40 tabelas de evidências:
 
-A Fase 2 cria também os seguintes arquivos em `data/processed/`:
+| Fase | Figuras | Tabelas | Bases processadas |
+| --- | ---: | ---: | ---: |
+| 1 - EDA | 7 | 22 | 0 |
+| 2 - Data Prep | 3 | 9 | 3 |
+| 3 - Feature Engineering | 1 | 9 | 1 |
+| **Total** | **11** | **40** | **4** |
 
-- `inversores_5min_tratados.csv`
-- `estacao_meteorologica_5min_tratada.csv`
-- `usina_diario_tratada.csv`
+Os arquivos gerados em `data/processed/` são:
 
-As bases processadas serão utilizadas nas próximas etapas de integração e
-análise. Os arquivos CSV exportados utilizam UTF-8 com BOM, separador por
-vírgula e ponto decimal.
+| Arquivo | Fase de origem | Dimensões |
+| --- | --- | --- |
+| `inversores_5min_tratados.csv` | Fase 2 | 90.540 × 27 |
+| `estacao_meteorologica_5min_tratada.csv` | Fase 2 | 8.880 × 11 |
+| `usina_diario_tratada.csv` | Fase 2 | 31 × 14 |
+| `base_integrada_5min.csv` | Fase 3 | 90.540 × 42 |
+
+As bases processadas constituem a entrada das análises seguintes.
+Os arquivos CSV exportados utilizam UTF-8 com BOM, separador por vírgula
+e ponto decimal.
 
 Para controlar a exibição dos gráficos, configure `EXIBIR_FIGURAS` em
 `src/config.py`: `True` abre as janelas e `False` executa sem exibi-las.
