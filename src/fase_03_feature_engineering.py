@@ -27,6 +27,7 @@ from config import (
     LIMIAR_PR_BAIXA_PERFORMANCE,
     FIGURE_DPI,
     EXIBIR_FIGURAS,
+    INTERVALO_MINUTOS,
 )
 
 # Registro do instante inicial da execução.
@@ -703,6 +704,509 @@ plt.close(fig)
 
 df_distribuicao_alvo.to_csv(
     TABLES_DIR / "fase_03_distribuicao_baixa_performance.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# ==================================================
+# 3.6 - VALIDAÇÃO DA ENERGIA DIÁRIA E DO PR
+# ==================================================
+
+# A validação utiliza todos os registros dos inversores,
+# incluindo aqueles fora da janela de irradiância
+# utilizada para calcular o PR por intervalo.
+#
+# O filtro de 200 W/m² não é aplicado à energia diária,
+# pois excluiria parte da produção efetivamente registrada.
+
+df_validacao_energia = df_integrado[
+    [
+        "PSKEY",
+        "DEVICETIME",
+        "TODAYYIELD",
+        "potencia_ativa_kw"
+    ]
+].copy()
+
+df_validacao_energia["DATA"] = (
+    df_validacao_energia["DEVICETIME"].dt.normalize()
+)
+
+intervalo_horas = INTERVALO_MINUTOS / 60
+
+# --------------------------------------------------
+# 3.6.1 - Cálculo da energia diária por inversor
+# --------------------------------------------------
+
+# Método A: o TODAYYIELD representa a energia acumulada
+# desde o início do dia. O maior valor diário é utilizado
+# como estimativa da energia produzida pelo inversor.
+#
+# Método B: a potência de cada leitura é multiplicada
+# pela duração do intervalo de coleta.
+# A soma com min_count=1 evita representar grupos
+# completamente ausentes como geração igual a zero.
+
+df_energia_inversor_diaria = (
+    df_validacao_energia.groupby(["DATA", "PSKEY"])
+    .agg(
+        energia_contador_wh=("TODAYYIELD", "max"),
+        soma_potencia_kw=(
+            "potencia_ativa_kw",
+            lambda valores: valores.sum(min_count=1)
+        ),
+        leituras_registradas=("DEVICETIME", "size"),
+        potencias_disponiveis=("potencia_ativa_kw", "count")
+    )
+    .reset_index()
+)
+
+df_energia_inversor_diaria["energia_contador_kwh"] = (
+    df_energia_inversor_diaria["energia_contador_wh"] / 1000
+)
+
+df_energia_inversor_diaria["energia_potencia_kwh"] = (
+    df_energia_inversor_diaria["soma_potencia_kw"] *
+    intervalo_horas
+)
+
+# --------------------------------------------------
+# 3.6.2 - Consolidação da energia diária da usina
+# --------------------------------------------------
+
+# A energia total diária é obtida pela soma das
+# estimativas individuais dos inversores.
+#
+# A cobertura das medições é mantida para identificar
+# possíveis subestimativas causadas por dados ausentes.
+
+df_energia_usina_diaria = (
+    df_energia_inversor_diaria.groupby("DATA")
+    .agg(
+        energia_contador_kwh=(
+            "energia_contador_kwh",
+            lambda valores: valores.sum(min_count=1)
+        ),
+        energia_potencia_kwh=(
+            "energia_potencia_kwh",
+            lambda valores: valores.sum(min_count=1)
+        ),
+        inversores_registrados=("PSKEY", "nunique"),
+        inversores_com_contador=("energia_contador_kwh", "count"),
+        inversores_com_potencia=("energia_potencia_kwh", "count"),
+        leituras_registradas=("leituras_registradas", "sum"),
+        potencias_disponiveis=("potencias_disponiveis", "sum")
+    )
+    .reset_index()
+)
+
+df_energia_usina_diaria["potencias_ausentes"] = (
+    df_energia_usina_diaria["leituras_registradas"] -
+    df_energia_usina_diaria["potencias_disponiveis"]
+)
+
+# --------------------------------------------------
+# 3.6.3 - Obtenção da irradiação diária
+# --------------------------------------------------
+
+# A irradiação diária é obtida diretamente da estação
+# meteorológica, evitando contabilizar a mesma medição
+# várias vezes na base integrada.
+#
+# O maior valor diário do contador acumulado representa
+# a estimativa da irradiação recebida durante o dia.
+
+df_irradiacao_diaria = (
+    df_estacao.assign(
+        DATA=df_estacao["DEVICETIME"].dt.normalize()
+    )
+    .groupby("DATA")
+    .agg(
+        irradiacao_estacao_wh_m2=(
+            "SLOPEDAILYIRRADIATION",
+            "max"
+        )
+    )
+    .reset_index()
+)
+
+df_irradiacao_diaria["irradiacao_estacao_kwh_m2"] = (
+    df_irradiacao_diaria["irradiacao_estacao_wh_m2"] / 1000
+)
+
+# --------------------------------------------------
+# 3.6.4 - Integração com o resumo diário do SCADA
+# --------------------------------------------------
+
+# O resumo diário é utilizado como referência.
+# O left join preserva todos os dias do SCADA,
+# inclusive aqueles com possíveis estimativas ausentes.
+
+df_validacao_scada = df_usina[
+    [
+        "DATA",
+        "DAILYYIELDOFPLANT",
+        "DAILYIRRADIATION",
+        "PLANTPR"
+    ]
+].merge(
+    df_energia_usina_diaria,
+    on="DATA",
+    how="left",
+    validate="one_to_one"
+).merge(
+    df_irradiacao_diaria,
+    on="DATA",
+    how="left",
+    validate="one_to_one"
+).sort_values("DATA").reset_index(drop=True)
+
+# Padronização das unidades para comparação.
+
+df_validacao_scada["energia_scada_kwh"] = (
+    df_validacao_scada["DAILYYIELDOFPLANT"] / 1000
+)
+
+df_validacao_scada["irradiacao_scada_kwh_m2"] = (
+    df_validacao_scada["DAILYIRRADIATION"] / 1000
+)
+
+df_validacao_scada["pr_scada"] = (
+    df_validacao_scada["PLANTPR"]
+)
+
+# --------------------------------------------------
+# 3.6.5 - Cálculo do Performance Ratio diário
+# --------------------------------------------------
+
+# O PR diário é calculado pela razão entre a energia
+# produzida e a energia teórica de referência.
+#
+# A energia teórica considera a capacidade instalada
+# total e a irradiação acumulada no plano dos módulos.
+# Não é utilizada a média aritmética dos PRs por intervalo,
+# pois os intervalos possuem diferentes irradiâncias.
+
+df_validacao_scada["energia_teorica_kwh"] = (
+    potencia_instalada_total_kwp *
+    df_validacao_scada["irradiacao_estacao_kwh_m2"]
+)
+
+denominador_pr_diario = (
+    df_validacao_scada["energia_teorica_kwh"]
+)
+
+denominador_pr_diario = denominador_pr_diario.where(
+    np.isfinite(denominador_pr_diario) &
+    (denominador_pr_diario > 0)
+)
+
+df_validacao_scada["pr_contador"] = (
+    df_validacao_scada["energia_contador_kwh"] /
+    denominador_pr_diario
+)
+
+df_validacao_scada["pr_potencia"] = (
+    df_validacao_scada["energia_potencia_kwh"] /
+    denominador_pr_diario
+)
+
+# --------------------------------------------------
+# 3.6.6 - Comparação dos resultados
+# --------------------------------------------------
+
+# As diferenças são calculadas no sentido:
+# estimativa - referência SCADA.
+#
+# Para energia, o erro relativo é expresso em percentual.
+# Para o PR, a diferença é expressa em pontos percentuais.
+
+energia_scada_valida = (
+    df_validacao_scada["energia_scada_kwh"].where(
+        df_validacao_scada["energia_scada_kwh"] > 0
+    )
+)
+
+for metodo in ["contador", "potencia"]:
+
+    diferenca_energia = (
+        df_validacao_scada[f"energia_{metodo}_kwh"] -
+        df_validacao_scada["energia_scada_kwh"]
+    )
+
+    df_validacao_scada[f"diferenca_{metodo}_kwh"] = (
+        diferenca_energia
+    )
+
+    df_validacao_scada[f"erro_{metodo}_percentual"] = (
+        diferenca_energia / energia_scada_valida * 100
+    )
+
+    df_validacao_scada[f"diferenca_pr_{metodo}_pp"] = (
+        (
+            df_validacao_scada[f"pr_{metodo}"] -
+            df_validacao_scada["pr_scada"]
+        ) * 100
+    )
+
+df_validacao_scada["diferenca_irradiacao_kwh_m2"] = (
+    df_validacao_scada["irradiacao_estacao_kwh_m2"] -
+    df_validacao_scada["irradiacao_scada_kwh_m2"]
+)
+
+# Apresentação da comparação diária de energia.
+
+print("\n--- COMPARAÇÃO DIÁRIA DE ENERGIA (kWh) ---")
+
+print(
+    df_validacao_scada[
+        [
+            "DATA",
+            "energia_scada_kwh",
+            "energia_contador_kwh",
+            "energia_potencia_kwh",
+            "erro_contador_percentual",
+            "erro_potencia_percentual"
+        ]
+    ].to_string(
+        index=False,
+        float_format=lambda valor: f"{valor:.2f}"
+    )
+)
+
+# Apresentação da comparação diária de PR.
+
+print("\n--- COMPARAÇÃO DO PR DIÁRIO ---")
+
+print(
+    df_validacao_scada[
+        [
+            "DATA",
+            "pr_scada",
+            "pr_contador",
+            "pr_potencia",
+            "diferenca_pr_contador_pp",
+            "diferenca_pr_potencia_pp"
+        ]
+    ].to_string(
+        index=False,
+        float_format=lambda valor: f"{valor:.4f}"
+    )
+)
+
+# Consolidação das métricas de comparação.
+# São utilizados somente pares com valores disponíveis,
+# evitando comparar períodos diferentes.
+
+resultados_validacao_scada = []
+
+for metodo in ["contador", "potencia"]:
+
+    energia_comparacao = df_validacao_scada[
+        [
+            f"energia_{metodo}_kwh",
+            "energia_scada_kwh"
+        ]
+    ].dropna()
+
+    erro_energia = (
+        energia_comparacao[f"energia_{metodo}_kwh"] -
+        energia_comparacao["energia_scada_kwh"]
+    )
+
+    resultados_validacao_scada.append({
+        "Indicador": "Energia mensal",
+        "Metodo": metodo,
+        "Unidade": "kWh",
+        "Dias comparados": len(energia_comparacao),
+        "SCADA": energia_comparacao["energia_scada_kwh"].sum(
+            min_count=1
+        ),
+        "Calculado": energia_comparacao[
+            f"energia_{metodo}_kwh"
+        ].sum(min_count=1),
+        "Diferenca": erro_energia.sum(min_count=1),
+        "MAE diario": erro_energia.abs().mean()
+    })
+
+    pr_comparacao = df_validacao_scada[
+        [
+            f"pr_{metodo}",
+            "pr_scada"
+        ]
+    ].dropna()
+
+    erro_pr_pp = (
+        pr_comparacao[f"pr_{metodo}"] -
+        pr_comparacao["pr_scada"]
+    ) * 100
+
+    resultados_validacao_scada.append({
+        "Indicador": "PR médio diário",
+        "Metodo": metodo,
+        "Unidade": "%",
+        "Dias comparados": len(pr_comparacao),
+        "SCADA": pr_comparacao["pr_scada"].mean() * 100,
+        "Calculado": pr_comparacao[f"pr_{metodo}"].mean() * 100,
+        "Diferenca": erro_pr_pp.mean(),
+        "MAE diario": erro_pr_pp.abs().mean()
+    })
+
+df_resumo_validacao_scada = pd.DataFrame(
+    resultados_validacao_scada
+)
+
+print("\n--- RESUMO DA VALIDAÇÃO CONTRA O SCADA ---")
+
+print(
+    df_resumo_validacao_scada.round(4).to_string(index=False)
+)
+
+# Diagnóstico da cobertura das estimativas.
+
+print("\n--- COBERTURA DA VALIDAÇÃO DIÁRIA ---")
+
+print("Dias comparados:", len(df_validacao_scada))
+
+print(
+    "Dias com os 20 inversores registrados:",
+    (
+        df_validacao_scada["inversores_registrados"] ==
+        QUANTIDADE_INVERSORES
+    ).sum()
+)
+
+print(
+    "Potências ausentes:",
+    df_validacao_scada["potencias_ausentes"].sum()
+)
+
+print(
+    "Diferença máxima absoluta de irradiação (kWh/m²):",
+    df_validacao_scada["diferenca_irradiacao_kwh_m2"]
+    .abs().max()
+)
+
+# Exportação das evidências para documentação.
+
+df_validacao_scada.to_csv(
+    TABLES_DIR / "fase_03_validacao_diaria_scada.csv",
+    index=False,
+    encoding=CSV_ENCODING,
+    date_format="%Y-%m-%d"
+)
+
+df_resumo_validacao_scada.to_csv(
+    TABLES_DIR / "fase_03_resumo_validacao_scada.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# --------------------------------------------------
+# 3.6.7 - Investigação das lacunas de transmissão
+# --------------------------------------------------
+
+# A identificação de intervalos superiores a cinco
+# minutos dentro do mesmo dia permite investigar
+# divergências entre o contador acumulado de energia
+# e a integração das leituras de potência.
+
+df_lacunas = df_validacao_energia.sort_values(
+    ["PSKEY", "DEVICETIME"]
+).copy()
+
+grupos_diarios = df_lacunas.groupby(["PSKEY", "DATA"])
+
+df_lacunas["horario_anterior"] = (
+    grupos_diarios["DEVICETIME"].shift()
+)
+
+df_lacunas["contador_anterior"] = (
+    grupos_diarios["TODAYYIELD"].shift()
+)
+
+df_lacunas["intervalo_minutos"] = (
+    (
+        df_lacunas["DEVICETIME"] -
+        df_lacunas["horario_anterior"]
+    ).dt.total_seconds() / 60
+)
+
+# Identificação de lacunas internas na transmissão.
+
+df_lacunas = df_lacunas.loc[
+    df_lacunas["intervalo_minutos"] > INTERVALO_MINUTOS
+].copy()
+
+df_lacunas["intervalos_ausentes"] = (
+    df_lacunas["intervalo_minutos"] / INTERVALO_MINUTOS - 1
+).astype(int)
+
+# A variação do contador entre as leituras permite
+# verificar se houve geração durante a lacuna.
+
+df_lacunas["energia_acumulada_kwh"] = (
+    (
+        df_lacunas["TODAYYIELD"] -
+        df_lacunas["contador_anterior"]
+    ) / 1000
+)
+
+# Desconsideração de eventuais diferenças negativas
+# do contador, que não representam geração válida.
+
+df_lacunas["energia_acumulada_kwh"] = (
+    df_lacunas["energia_acumulada_kwh"].where(
+        df_lacunas["energia_acumulada_kwh"] >= 0
+    )
+)
+
+# Estimativa da energia não representada pela integração.
+# A energia associada à leitura final do intervalo
+# é descontada, pois já foi contabilizada na soma.
+
+df_lacunas["energia_nao_capturada_kwh"] = (
+    df_lacunas["energia_acumulada_kwh"] -
+    df_lacunas["potencia_ativa_kw"] * intervalo_horas
+)
+
+# Consolidação das lacunas simultâneas entre equipamentos.
+
+df_resumo_lacunas = (
+    df_lacunas.groupby(
+        ["DATA", "horario_anterior", "DEVICETIME"]
+    )
+    .agg(
+        inversores_afetados=("PSKEY", "nunique"),
+        intervalos_ausentes_por_inversor=(
+            "intervalos_ausentes", "max"
+        ),
+        energia_nao_capturada_kwh=(
+            "energia_nao_capturada_kwh",
+            lambda valores: valores.sum(min_count=1)
+        )
+    )
+    .reset_index()
+    .rename(columns={
+        "horario_anterior": "ultima_leitura_antes_lacuna",
+        "DEVICETIME": "primeira_leitura_apos_lacuna"
+    })
+)
+
+print("\n--- INVESTIGAÇÃO DAS LACUNAS DE TRANSMISSÃO ---")
+
+print(
+    df_resumo_lacunas.to_string(
+        index=False,
+        float_format=lambda valor: f"{valor:.4f}"
+    )
+)
+
+# Exportação das evidências utilizadas para explicar
+# as divergências na validação contra o SCADA.
+
+df_resumo_lacunas.to_csv(
+    TABLES_DIR / "fase_03_lacunas_transmissao_inversores.csv",
     index=False,
     encoding=CSV_ENCODING
 )
