@@ -1210,3 +1210,245 @@ df_resumo_lacunas.to_csv(
     index=False,
     encoding=CSV_ENCODING
 )
+
+# ==================================================
+# 3.7 - VALIDAÇÃO FINAL E EXPORTAÇÃO DA BASE INTEGRADA
+# ==================================================
+
+# Reutilização da função de validação desenvolvida
+# na seção 3.1 para verificar a integridade da base.
+
+validar_base(
+    df_integrado,
+    "Base integrada",
+    "DEVICETIME",
+    ["PSKEY", "DEVICETIME"]
+)
+
+# Verificação da preservação das chaves originais.
+# A comparação garante que nenhum registro tenha sido
+# perdido, substituído ou multiplicado na integração.
+
+chaves = ["DEVICETIME", "PSKEY"]
+
+chaves_preservadas = (
+    df_integrado[chaves]
+    .sort_values(chaves)
+    .reset_index(drop=True)
+    .equals(
+        df_inversores[chaves]
+        .sort_values(chaves)
+        .reset_index(drop=True)
+    )
+)
+
+# Verificação dos cinco atributos obrigatórios.
+
+atributos_obrigatorios = [
+    "potencia_instalada_kwp",
+    "potencia_ativa_kw",
+    "pr_intervalo",
+    "baixa_performance",
+    "hora_decimal"
+]
+
+atributos_presentes = all(
+    atributo in df_integrado.columns
+    for atributo in atributos_obrigatorios
+)
+
+# A potência instalada deve ser positiva, finita
+# e constante para cada inversor.
+
+capacidade_valida = (
+    np.isfinite(df_integrado["potencia_instalada_kwp"]).all()
+    and (df_integrado["potencia_instalada_kwp"] > 0).all()
+    and df_integrado.groupby("PSKEY")[
+        "potencia_instalada_kwp"
+    ].nunique().eq(1).all()
+)
+
+# O PR deve existir somente nos intervalos elegíveis.
+# Valores superiores a 1 são preservados para análise.
+
+pr_calculado = df_integrado["pr_intervalo"].notna()
+
+pr_valido = (
+    not np.isinf(df_integrado["pr_intervalo"]).any()
+    and not (df_integrado["pr_intervalo"] < 0).any()
+    and pr_calculado.equals(mascara_pr_valido)
+)
+
+# A variável-alvo deve apresentar valores binários
+# somente nos registros que possuem PR calculado.
+
+alvo_valido = (
+    df_integrado["baixa_performance"].dropna().isin([0, 1]).all()
+    and df_integrado["baixa_performance"].notna().equals(
+        pr_calculado
+    )
+    and (
+        df_integrado.loc[
+            pr_calculado, "baixa_performance"
+        ].astype("int8")
+        ==
+        (
+            df_integrado.loc[
+                pr_calculado, "pr_intervalo"
+            ] < LIMIAR_PR_BAIXA_PERFORMANCE
+        ).astype("int8")
+    ).all()
+)
+
+# Consolidação das validações finais.
+
+verificacoes_finais = {
+    "Registros preservados": (
+        len(df_integrado) == len(df_inversores)
+    ),
+    "Chaves originais preservadas": chaves_preservadas,
+    "Chaves nulas inexistentes": (
+        not df_integrado[chaves].isna().any().any()
+    ),
+    "Duplicatas inexistentes": (
+        not df_integrado.duplicated(subset=chaves).any()
+    ),
+    "Ordem cronológica preservada": (
+        df_integrado["DEVICETIME"].is_monotonic_increasing
+    ),
+    "Quantidade correta de inversores": (
+        df_integrado["PSKEY"].nunique() == QUANTIDADE_INVERSORES
+    ),
+    "Atributos obrigatórios presentes": atributos_presentes,
+    "Capacidade instalada válida": capacidade_valida,
+    "Performance Ratio válido": pr_valido,
+    "Variável-alvo consistente": alvo_valido,
+    "Hora decimal válida": (
+        df_integrado["hora_decimal"]
+        .between(0, 24, inclusive="left")
+        .all()
+    )
+}
+
+print("\n--- VALIDAÇÃO FINAL DA BASE INTEGRADA ---")
+
+for verificacao, resultado in verificacoes_finais.items():
+    print(f"{verificacao}: {resultado}")
+
+# A exportação é interrompida caso alguma verificação
+# de consistência não seja atendida.
+
+if not all(verificacoes_finais.values()):
+
+    falhas = [
+        verificacao
+        for verificacao, resultado in verificacoes_finais.items()
+        if not resultado
+    ]
+
+    raise ValueError(f"Falhas na validação final: {falhas}")
+
+# Registro das dimensões e da cobertura dos indicadores.
+
+df_validacao_final = pd.DataFrame([{
+    "Registros": len(df_integrado),
+    "Colunas": df_integrado.shape[1],
+    "Inversores": df_integrado["PSKEY"].nunique(),
+    "Capacidade instalada (kWp)": potencia_instalada_total_kwp,
+    "Registros sem meteorologia": registros_sem_correspondencia,
+    "PR calculado": pr_calculado.sum(),
+    "PR ausente": (~pr_calculado).sum(),
+    "Performance normal": (
+        df_integrado["baixa_performance"] == 0
+    ).sum(),
+    "Baixa performance": (
+        df_integrado["baixa_performance"] == 1
+    ).sum(),
+    "Registros sem classificação": (
+        df_integrado["baixa_performance"].isna().sum()
+    ),
+    "Valores ausentes": df_integrado.isna().sum().sum(),
+    **verificacoes_finais
+}])
+
+print("\n--- RESUMO FINAL DA BASE INTEGRADA ---")
+
+print(
+    df_validacao_final.T.to_string(header=False)
+)
+
+# Exportação das evidências da validação final.
+
+df_validacao_final.to_csv(
+    TABLES_DIR / "fase_03_validacao_final.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# --------------------------------------------------
+# 3.7.1 - Exportação da base integrada
+# --------------------------------------------------
+
+# A base completa é exportada sem excluir registros
+# com PR ausente ou sem classificação.
+#
+# Os filtros específicos serão aplicados nas próximas
+# fases, de acordo com o objetivo de cada análise.
+
+PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+
+arquivo_integrado = (
+    PROCESSED_DIR / "base_integrada_5min.csv"
+)
+
+df_integrado.to_csv(
+    arquivo_integrado,
+    index=False,
+    encoding=CSV_ENCODING,
+    date_format="%Y-%m-%d %H:%M:%S"
+)
+
+print("\n--- EXPORTAÇÃO DA BASE INTEGRADA ---")
+print("Arquivo exportado:", arquivo_integrado.name)
+print("Dimensões:", df_integrado.shape)
+
+# ==================================================
+# FINALIZAÇÃO DA FASE 3
+# ==================================================
+
+# Cálculo do tempo total de execução.
+
+tempo_total = perf_counter() - inicio_execucao
+minutos, segundos = divmod(tempo_total, 60)
+
+# Contagem dos arquivos disponíveis no projeto,
+# incluindo aqueles gerados pelas fases anteriores.
+
+total_figuras = len(list(FIGURES_DIR.glob("*.png")))
+total_tabelas = len(list(TABLES_DIR.glob("*.csv")))
+total_bases_processadas = len(
+    list(PROCESSED_DIR.glob("*.csv"))
+)
+
+print("\n" + "=" * 60)
+print("FASE 3 - INTEGRAÇÃO E FEATURE ENGINEERING FINALIZADA")
+print("=" * 60)
+
+print("\nExecução concluída com sucesso!")
+print("Bases carregadas:", 3)
+print("Registros integrados:", len(df_integrado))
+print("Atributos obrigatórios criados:", len(atributos_obrigatorios))
+
+print("Figuras disponíveis no projeto:", total_figuras)
+print("Tabelas disponíveis no projeto:", total_tabelas)
+print("Bases processadas disponíveis:", total_bases_processadas)
+
+print(
+    f"Tempo total de execução: "
+    f"{int(minutos)} min e {segundos:.2f} s"
+)
+
+print("\nDiretórios de saída:")
+print("Figuras:", FIGURES_DIR)
+print("Tabelas:", TABLES_DIR)
+print("Dados processados:", PROCESSED_DIR)
