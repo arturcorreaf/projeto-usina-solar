@@ -25,6 +25,8 @@ from config import (
     LIMIAR_IRRADIACAO_ACUMULADA_WHM2,
     LIMIAR_IRRADIANCIA_WM2,
     LIMIAR_PR_BAIXA_PERFORMANCE,
+    FIGURE_DPI,
+    EXIBIR_FIGURAS,
 )
 
 # Registro do instante inicial da execução.
@@ -581,6 +583,126 @@ if (
 
 df_cobertura_pr.to_csv(
     TABLES_DIR / "fase_03_cobertura_pr.csv",
+    index=False,
+    encoding=CSV_ENCODING
+)
+
+# ==================================================
+# 3.5 - DISTRIBUIÇÃO DA VARIÁVEL-ALVO
+# ==================================================
+
+# São considerados somente os registros classificados.
+# Intervalos sem PR válido não pertencem a nenhuma
+# das duas classes e não devem afetar seus percentuais.
+
+contagem_classes = (
+    df_integrado["baixa_performance"]
+    .value_counts()
+    .reindex([0, 1], fill_value=0)
+)
+
+total_classificados = contagem_classes.sum()
+
+if total_classificados == 0:
+    raise ValueError("Nenhum registro classificado disponível.")
+
+# Consolidação da distribuição absoluta e percentual.
+
+df_distribuicao_alvo = pd.DataFrame({
+    "Classe": [0, 1],
+    "Descricao": [
+        "Performance normal",
+        "Baixa performance"
+    ],
+    "Quantidade": contagem_classes.to_numpy(dtype=int)
+})
+
+df_distribuicao_alvo["Percentual (%)"] = (
+    df_distribuicao_alvo["Quantidade"] /
+    total_classificados * 100
+)
+
+print("\n--- DISTRIBUIÇÃO DA VARIÁVEL-ALVO ---")
+
+print(
+    df_distribuicao_alvo.round(4).to_string(index=False)
+)
+
+print("\nTotal de registros classificados:", total_classificados)
+
+print(
+    "Registros sem classificação:",
+    df_integrado["baixa_performance"].isna().sum()
+)
+
+# Verificação da consistência da distribuição.
+
+if total_classificados != df_integrado["pr_intervalo"].notna().sum():
+    raise ValueError("Inconsistência na distribuição das classes.")
+
+# Construção do gráfico de barras.
+# A visualização permite identificar o desbalanceamento
+# que deverá ser considerado na etapa de classificação.
+
+sns.set_theme(style="whitegrid")
+
+fig, ax = plt.subplots(figsize=(9, 6))
+
+barras = ax.bar(
+    ["Performance normal (0)", "Baixa performance (1)"],
+    df_distribuicao_alvo["Quantidade"],
+    color=["tab:blue", "tab:orange"],
+    width=0.55
+)
+
+# Apresentação das quantidades e dos percentuais
+# acima de cada barra.
+
+rotulos = [
+    f"{quantidade:,}\n({percentual:.2f}%)".replace(",", ".")
+    for quantidade, percentual in zip(
+        df_distribuicao_alvo["Quantidade"],
+        df_distribuicao_alvo["Percentual (%)"]
+    )
+]
+
+ax.bar_label(
+    barras,
+    labels=rotulos,
+    padding=5,
+    fontsize=11
+)
+
+ax.set_title("Distribuição da Variável-Alvo")
+ax.set_xlabel("Classe")
+ax.set_ylabel("Quantidade de registros")
+
+ax.set_ylim(
+    0,
+    df_distribuicao_alvo["Quantidade"].max() * 1.18
+)
+
+ax.grid(axis="y", alpha=0.3)
+ax.grid(axis="x", visible=False)
+
+fig.tight_layout()
+
+fig.savefig(
+    FIGURES_DIR / "fase_03_distribuicao_baixa_performance.png",
+    dpi=FIGURE_DPI,
+    bbox_inches="tight"
+)
+
+if EXIBIR_FIGURAS:
+    plt.show()
+
+plt.close(fig)
+
+# Exportação da distribuição para documentação e
+# utilização nas futuras avaliações de classificação.
+
+df_distribuicao_alvo.to_csv(
+    TABLES_DIR / "fase_03_distribuicao_baixa_performance.csv",
     index=False,
     encoding=CSV_ENCODING
 )
