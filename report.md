@@ -2,13 +2,13 @@
 
 **Projeto:** Análise de desempenho e Machine Learning em usina solar  
 **Período analisado:** 01 a 31 de outubro de 2026  
-**Estado do relatório:** Fases 1 e 2 concluídas; resultados das demais fases serão incorporados ao longo do projeto.
+**Estado do relatório:** Fases 1, 2 e 3 concluídas; resultados das demais fases serão incorporados ao longo do projeto.
 
 ## 1. Resumo executivo
 
 A análise exploratória foi conduzida sobre três bases de telemetria e geração de uma usina fotovoltaica: inversores, estação meteorológica e resumo diário do sistema supervisório (SCADA). O objetivo é conhecer o comportamento operacional da usina, avaliar a qualidade dos dados e identificar indícios de desempenho inferior que orientem o tratamento, a integração das informações e o desenvolvimento dos modelos de Machine Learning.
 
-A usina possui 20 inversores de potência nominal de 125 kW cada, totalizando **2.500 kW de potência nominal AC**. A potência instalada de módulos em kWp por inversor ainda será determinada na Fase 3; não deve ser confundida com a potência nominal AC.
+A usina possui 20 inversores de potência nominal de 125 kW cada, totalizando **2.500 kW de potência nominal AC**. A potência instalada de módulos fotovoltaicos foi estimada na Fase 3 em **2.975,70 kWp (2,9757 MWp)**, resultando em uma relação DC/AC de aproximadamente 1,19. Foram identificados quatro grupos distintos de capacidade instalada entre os inversores.
 
 Os principais resultados da Fase 1 são:
 
@@ -31,6 +31,12 @@ O dia 25/10 apresentou a maior irradiação acumulada entre os dias com cobertur
 Esses resultados são **indícios para investigação**, não diagnósticos definitivos de falhas. A energia e a receita perdidas ainda não foram estimadas, e nenhum modelo foi avaliado ou recomendado para produção nesta etapa.
 
 A preparação dos dados resultou na remoção de 25 colunas e 1.175 duplicatas exatas, na neutralização de 31 valores inválidos e na recuperação de 2.873 valores ausentes (98,19% das ausências inicialmente identificadas na etapa de imputação). Também foram neutralizados nove picos suspeitos de irradiância, após investigação da coerência entre sensores e medições vizinhas. As três bases foram validadas e exportadas, preservando os eventos operacionais relevantes e mantendo 62 células ausentes cuja reconstrução não foi suficientemente fundamentada.
+
+A integração temporal preservou os 90.540 registros dos inversores, com correspondência meteorológica de 99,7349%, e possibilitou a criação dos cinco atributos obrigatórios do projeto. Dos 53.440 registros com Performance Ratio válido, 4.360 (8,16%) foram classificados como de baixa performance. O PR médio por intervalo foi de 79,13%.
+
+A validação de consistência contra o SCADA confirmou a energia mensal de 352,76 MWh pelo método do contador acumulado. A investigação de uma lacuna simultânea de transmissão nos 20 inversores em 15/10 explicou aproximadamente 98,10% da divergência mensal observada pelo método de integração da potência. Essa divergência está associada à disponibilidade da telemetria e não deve ser interpretada como perda efetiva de geração.
+
+A base integrada foi validada e exportada com 90.540 registros e 42 colunas, estando preparada para as análises de correlação, desempenho operacional e estimativa das perdas energéticas nas próximas fases.
 
 ## 2. Fase 1 — Carga e Análise Exploratória (EDA)
 
@@ -717,13 +723,323 @@ Foram investigadas 1.060 sequências de valores repetidos, preservando comportam
 
 As bases tratadas mantêm 90.540 registros de inversores, 8.880 observações meteorológicas e 31 registros diários, sem duplicatas ou chaves nulas. Foram preservadas as medições restantes cuja reconstrução não pôde ser suficientemente fundamentada, assim como os sinais de possíveis falhas operacionais.
 
-A Fase 3 realizará a integração temporal dos dados, a estimativa da potência instalada em kWp, o cálculo dos indicadores de desempenho e a validação contra o SCADA. Os diagnósticos definitivos, as estimativas de energia e receita perdidas e a recomendação de modelo permanecem reservados às fases seguintes.
+As bases tratadas constituíram a entrada da Fase 3, destinada à integração temporal dos dados, à estimativa da potência instalada em kWp, ao cálculo dos indicadores de desempenho e à validação contra o SCADA. Os diagnósticos definitivos, as estimativas de energia e receita perdidas e a recomendação de modelo permanecem reservados às fases seguintes.
 
-## 4. Próximas etapas do relatório
+## 4. Fase 3 — Integração e Engenharia de Atributos (Feature Engineering)
+
+### 4.1. Objetivo e estratégia de integração
+
+A Fase 3 tem por objetivo integrar as bases tratadas na Fase 2, criar os cinco atributos obrigatórios definidos na seção 4.4 do enunciado, analisar a distribuição da variável-alvo e validar os indicadores de energia e desempenho em relação ao resumo diário do sistema supervisório (SCADA).
+
+Foram carregados os três arquivos processados, com reconversão das colunas temporais para o tipo datetime e verificação das dimensões, das chaves de identificação e do período de análise.
+
+| Base | Dimensões iniciais | Chaves nulas | Duplicatas por chave | Valores ausentes |
+| --- | --- | ---: | ---: | ---: |
+| Inversores | (90.540, 27) | 0 | 0 | 22 |
+| Estação meteorológica | (8.880, 11) | 0 | 0 | 40 |
+| Resumo diário da usina | (31, 14) | 0 | 0 | 0 |
+
+Foram confirmados os 20 inversores e a ausência de registros fora do período de outubro de 2026. A base diária foi mantida separadamente como referência para a validação dos indicadores agregados, evitando replicar valores diários em registros de cinco minutos.
+
+### 4.2. Integração temporal das bases
+
+A integração entre as bases de inversores e da estação meteorológica foi realizada pela coluna `DEVICETIME`, utilizando uma junção à esquerda (left join). A base de inversores foi adotada como referência para preservar todas as informações operacionais e energéticas, inclusive as leituras sem correspondência meteorológica.
+
+Foi utilizada a validação `many_to_one`, pois vários inversores compartilham uma mesma leitura da estação meteorológica em cada horário. Essa restrição evita a multiplicação indevida dos registros durante a integração.
+
+#### 4.2.1. Auditoria da cobertura temporal
+
+| Indicador | Resultado |
+| --- | ---: |
+| Horários distintos dos inversores | 4.527 |
+| Horários distintos da estação meteorológica | 8.880 |
+| Horários presentes nas duas bases | 4.515 |
+| Horários exclusivos dos inversores | 12 |
+| Horários exclusivos da estação meteorológica | 4.365 |
+| Registros antes da integração | 90.540 |
+| Registros após a integração | 90.540 |
+| Registros com correspondência meteorológica | 90.300 |
+| Registros sem correspondência meteorológica | 240 |
+| **Percentual de correspondência** | **99,7349%** |
+
+A ausência de correspondência concentrou-se em 27/10/2026, quando 12 horários da estação meteorológica estavam ausentes e os 20 inversores possuíam registros. Dessa forma, 240 registros operacionais permaneceram na base integrada sem as variáveis meteorológicas correspondentes.
+
+A lacuna de 36 horários meteorológicos identificada em 09/10 na Fase 1 não coincidiu com os horários registrados pelos inversores e, portanto, não afetou a integração.
+
+A maior parte dos horários exclusivos da estação é compatível com as diferenças entre as janelas de transmissão: a estação meteorológica realiza medições ao longo das 24 horas do dia, enquanto os inversores registram predominantemente durante o período operacional. Esses horários exclusivos não devem ser interpretados indistintamente como falhas de coleta.
+
+A integração preservou todas as chaves originais dos inversores, sem duplicatas ou perda de registros, resultando em uma base de dimensões **(90.540, 37)**.
+
+**Evidência:** [auditoria diária da integração temporal](outputs/tables/fase_03_auditoria_integracao.csv).
+
+### 4.3. Estimativa da potência instalada por inversor
+
+#### 4.3.1. Metodologia
+
+A potência instalada de módulos fotovoltaicos foi estimada conforme a seção 4.4 do enunciado, utilizando a mediana da razão entre a energia teórica diária acumulada (`DAILYYIELDTHEORETICAL`, em Wh) e a irradiação diária acumulada no plano dos módulos (`SLOPEDAILYIRRADIATION`, em Wh/m²), considerando a irradiância de referência de 1.000 W/m².
+
+A estimativa numérica em kWp foi obtida por:
+
+```text
+potencia_instalada_kwp = mediana(DAILYYIELDTHEORETICAL / SLOPEDAILYIRRADIATION)
+```
+
+Foram utilizadas somente leituras com irradiação acumulada superior a 500 Wh/m² e energia teórica positiva, descartando resultados não finitos. A mediana reduz a influência de eventuais valores extremos e das imprecisões dos contadores acumulados.
+
+A estimativa foi realizada individualmente para cada inversor, utilizando 67.800 registros, distribuídos igualmente entre os 20 equipamentos (3.390 leituras por inversor). As estatísticas obtidas apresentaram variações desprezíveis dentro de cada equipamento, indicando elevada consistência da capacidade inferida a partir da telemetria.
+
+#### 4.3.2. Capacidade instalada da usina
+
+Foram identificados quatro grupos de potência instalada:
+
+| Potência instalada individual (kWp) | Quantidade de inversores | Inversores (sufixos do PSKEY) | Capacidade do grupo (kWp) |
+| ---: | ---: | --- | ---: |
+| 155,87 | 14 | 1_1, 1_2, 2_2, 2_3, 3_1, 4_1, 4_2, 4_3, 5_1, 6_1, 7_1, 7_3, 8_1 e 9_3 | 2.182,18 |
+| 141,70 | 3 | 2_1, 3_3 e 5_3 | 425,10 |
+| 127,53 | 2 | 3_2 e 6_3 | 255,06 |
+| 113,36 | 1 | 10_3 | 113,36 |
+| **Total** | **20** | — | **2.975,70** |
+
+A capacidade instalada total estimada foi de **2.975,70 kWp (2,9757 MWp)**. Considerando os 20 inversores de potência nominal de 125 kW, a capacidade nominal AC corresponde a 2.500 kW, resultando em uma relação DC/AC de aproximadamente 1,19.
+
+A identificação dessas diferenças complementa os resultados do boxplot de potência ativa da Fase 1. O inversor `2093517_1_10_3`, que apresentou a menor potência média e mediana entre os equipamentos, possui também a menor capacidade instalada (113,36 kWp). Seu comportamento não deve ser interpretado isoladamente como evidência de defeito.
+
+Por outro lado, inversores com capacidades instaladas semelhantes podem apresentar desempenhos diferentes, reforçando a necessidade de comparação por indicadores normalizados, como o Performance Ratio (PR), na Fase 4.
+
+Os valores estimados foram associados a todos os registros dos respectivos inversores, sem arredondamento prévio nos cálculos posteriores. Nenhum registro permaneceu sem capacidade instalada.
+
+**Evidência:** [estimativa da potência instalada por inversor](outputs/tables/fase_03_potencia_instalada_inversores.csv).
+
+### 4.4. Criação dos atributos obrigatórios
+
+#### 4.4.1. Atributos calculados e critérios de elegibilidade
+
+Foram criados os cinco atributos obrigatórios do enunciado:
+
+| Atributo | Unidade | Definição |
+| --- | --- | --- |
+| `potencia_instalada_kwp` | kWp | Capacidade instalada DC estimada por inversor. |
+| `potencia_ativa_kw` | kW | Potência ativa original (`TOTALACTIVEPOWER`) dividida por 1.000. |
+| `pr_intervalo` | Adimensional | Relação entre a potência ativa observada e a potência de referência no intervalo. |
+| `baixa_performance` | Binária | Classe 1 para PR inferior a 0,70 e classe 0 para PR igual ou superior a 0,70. |
+| `hora_decimal` | h | Hora da leitura acrescida dos minutos divididos por 60. |
+
+O Performance Ratio por intervalo foi calculado pela seguinte relação:
+
+```text
+PR = potencia_ativa_kw / (potencia_instalada_kwp * SLOPETRANSIENTIRRADIATION / 1000)
+```
+
+O denominador representa a potência de referência em kW, obtida a partir da capacidade instalada e da irradiância incidente no plano dos módulos.
+
+Conforme o enunciado, o PR foi calculado somente para irradiância igual ou superior a 200 W/m², utilizando potência disponível, finita e não negativa e capacidade instalada finita e positiva. O limite reduz a instabilidade do indicador em condições de baixa irradiância.
+
+Registros sem condições válidas de cálculo permaneceram com PR ausente e sem classificação. Não foram atribuídos valores artificiais de PR igual a zero nem classes de desempenho normal a essas observações. As potências realmente zeradas foram preservadas quando atendidos os critérios de elegibilidade, pois podem representar eventos operacionais relevantes.
+
+#### 4.4.2. Cobertura e estatísticas do Performance Ratio
+
+| Situação | Quantidade | Percentual (%) |
+| --- | ---: | ---: |
+| Irradiância ausente ou inválida | 900 | 0,9940 |
+| Irradiância abaixo do limite de 200 W/m² | 36.200 | 39,9823 |
+| Irradiância elegível com demais dados inválidos | 0 | 0,0000 |
+| PR calculado | 53.440 | 59,0236 |
+| **Total** | **90.540** | **100,0000** |
+
+Os 900 registros com irradiância ausente ou inválida incluem os 240 registros sem correspondência meteorológica e 660 registros associados a horários com irradiância no plano ausente após os tratamentos da Fase 2.
+
+Embora existam quatro leituras de potência ativa ausentes na base de inversores, nenhuma delas resultou em uma exclusão adicional entre os registros que já possuíam irradiância elegível. Não foram produzidos valores infinitos ou negativos de PR.
+
+| Estatística do PR por intervalo | Resultado |
+| --- | ---: |
+| Registros avaliados | 53.440 |
+| Média | 0,791294 |
+| Desvio padrão | 0,116242 |
+| Mínimo | 0,000000 |
+| Primeiro quartil (25%) | 0,790440 |
+| Mediana (50%) | 0,817389 |
+| Terceiro quartil (75%) | 0,836021 |
+| Máximo | 1,637718 |
+| Registros com PR superior a 1 | 176 |
+| Percentual com PR superior a 1 | 0,3293% |
+
+O PR médio por intervalo foi de 79,13%, com mediana de 81,74%. A média inferior à mediana e a presença de leituras de potência igual a zero em intervalos elegíveis indicam a existência de observações de desempenho reduzido. Esses resultados deverão ser relacionados aos equipamentos e às condições ambientais na Fase 4.
+
+Os 176 valores de PR superiores a 1 foram preservados, sem clipping generalizado. O PR instantâneo pode superar 100% em determinadas condições de operação e de medição, incluindo diferenças temporais entre as grandezas, oscilações de irradiância, condições térmicas favoráveis e imprecisões instrumentais. Contudo, a origem específica dessas 176 observações não foi determinada nesta fase, e valores muito elevados, como o máximo de 1,637718, merecem cautela na interpretação.
+
+O PR médio dos intervalos não equivale ao PR diário ou mensal da usina: a agregação energética deve considerar a energia produzida e a irradiação recebida, em vez da média simples de razões calculadas sob diferentes condições de irradiância.
+
+**Evidências:** [cobertura do cálculo do PR](outputs/tables/fase_03_cobertura_pr.csv) e [estatísticas do PR por intervalo](outputs/tables/fase_03_estatisticas_pr.csv).
+
+#### 4.4.3. Distribuição da variável-alvo
+
+A variável-alvo binária `baixa_performance` foi definida conforme o limiar estabelecido no enunciado. A distribuição foi analisada exclusivamente entre os registros com PR válido.
+
+![Distribuição da variável-alvo de baixa performance](outputs/figures/fase_03_distribuicao_baixa_performance.png)
+
+| Classe | Descrição | Quantidade | Percentual (%) |
+| ---: | --- | ---: | ---: |
+| 0 | Performance normal (PR ≥ 0,70) | 49.080 | 91,8413 |
+| 1 | Baixa performance (PR < 0,70) | 4.360 | 8,1587 |
+| **Total classificado** | — | **53.440** | **100,0000** |
+
+Permaneceram 37.100 registros sem classificação por não atenderem aos critérios de cálculo do PR.
+
+A distribuição apresenta uma proporção de aproximadamente 11,26 registros de performance normal para cada registro de baixa performance. Um classificador que atribuísse exclusivamente a classe majoritária alcançaria cerca de 91,84% de acurácia, mas não identificaria nenhum intervalo de baixa performance.
+
+Esse desbalanceamento deverá ser considerado na Fase 6, com avaliação da capacidade de identificar a classe minoritária por métricas complementares à acurácia, como precisão, recall, F1-score e matriz de confusão. A escolha de estratégias de balanceamento deverá ser realizada na etapa de modelagem sem utilizar informações do conjunto de teste.
+
+A classe 1 indica baixo PR conforme a regra do projeto, e não um diagnóstico confirmado de defeito. Uma limitação importante do rótulo é que, em inversores com 155,87 kWp de capacidade DC e limite nominal AC de 125 kW, irradiâncias superiores a aproximadamente 1.145,64 W/m² podem reduzir o PR máximo possível para menos de 0,70 mesmo com operação no limite nominal. Este comportamento decorre do clipping de potência e não implica necessariamente anomalia.
+
+O limiar foi preservado conforme o enunciado. A quantidade de registros efetivamente afetados por essa limitação não foi determinada nesta fase.
+
+**Evidência:** [distribuição da variável-alvo](outputs/tables/fase_03_distribuicao_baixa_performance.csv).
+
+### 4.5. Validação da energia diária e do PR contra o SCADA
+
+#### 4.5.1. Metodologia de cálculo da energia
+
+Foram utilizados dois métodos de cálculo, ambos derivados da telemetria do mesmo sistema:
+
+- **Método do contador acumulado:** máximo diário de `TODAYYIELD` por inversor, convertido de Wh para kWh e somado entre os equipamentos.
+- **Método da integração da potência:** soma das potências ativas em kW por inversor, multiplicadas pela duração do intervalo de cinco minutos (5/60 h) e agregadas por dia.
+
+O filtro de irradiância mínima utilizado no cálculo do PR por intervalo não foi aplicado à energia diária, pois excluiria parte da produção efetivamente registrada.
+
+Na integração da potência, foram consideradas as leituras disponíveis, preservando a distinção entre valores ausentes e valores efetivamente iguais a zero. A soma com `min_count=1` evita representar grupos totalmente ausentes como geração nula.
+
+As estimativas foram comparadas com `DAILYYIELDOFPLANT` do resumo diário da usina, convertido de Wh para kWh. A diferença foi calculada no sentido valor estimado menos valor de referência.
+
+#### 4.5.2. Comparação da energia diária e mensal
+
+| Indicador | SCADA | Contador acumulado | Integração da potência |
+| --- | ---: | ---: | ---: |
+| Dias comparados | 31 | 31 | 31 |
+| Energia mensal (kWh) | 352.762,8000 | 352.762,8000 | 351.097,1161 |
+| Diferença mensal (kWh) | — | 0,0000 | -1.665,6839 |
+| Diferença relativa mensal (%) | — | 0,0000 | -0,4722 |
+| MAE diário (kWh) | — | 0,0000 | 53,7317 |
+
+O método do contador acumulado reproduziu a energia registrada pelo SCADA nos 31 dias, dentro da precisão numérica apresentada. A integração das leituras de potência apresentou uma subestimação mensal de aproximadamente 1,666 MWh (0,47%).
+
+A maior discrepância diária ocorreu em 15/10/2026, quando a energia obtida pelo contador e pelo SCADA foi de 5.374,30 kWh, enquanto a integração da potência resultou em 3.737,54 kWh, uma diferença aproximada de 1.636,76 kWh (-30,46%). Essa divergência motivou a investigação das lacunas de transmissão.
+
+#### 4.5.3. Comparação do Performance Ratio diário
+
+O PR diário da usina foi calculado pela razão entre a energia produzida e a energia teórica de referência, utilizando a capacidade instalada total estimada e a irradiação acumulada diária no plano dos módulos.
+
+```text
+PR_diario = energia_diaria_kwh / (potencia_instalada_total_kwp * irradiacao_diaria_kwh_m2)
+```
+
+A irradiação acumulada diária foi obtida pelo máximo de `SLOPEDAILYIRRADIATION` diretamente na base da estação meteorológica, evitando a repetição dessa grandeza para cada inversor na base integrada. A diferença absoluta máxima em relação à coluna `DAILYIRRADIATION` do SCADA foi de aproximadamente 0,0000005 kWh/m².
+
+O PR diário foi calculado para os dois métodos de energia e comparado com `PLANTPR` do resumo diário.
+
+| Indicador | SCADA | Contador acumulado | Integração da potência |
+| --- | ---: | ---: | ---: |
+| PR médio diário (%) | 79,2355 | 79,2347 | 78,4110 |
+| Diferença média (p.p.) | — | -0,0007 | -0,8245 |
+| MAE diário (p.p.) | — | 0,0020 | 0,8247 |
+
+O método do contador acumulado apresentou concordância próxima à precisão de arredondamento dos indicadores do SCADA. A integração da potência apresentou maior divergência, especialmente em 15/10, quando o PR estimado foi de 57,41%, em comparação com 82,55% no SCADA, diferença de aproximadamente -25,14 pontos percentuais.
+
+Os valores da tabela representam a média aritmética dos PRs diários, não o PR mensal ponderado pela irradiação.
+
+A comparação confirma a consistência das unidades, da capacidade estimada e das fórmulas utilizadas, mas não constitui validação independente da precisão dos sensores. Os contadores de energia, o resumo diário e a capacidade inferida pertencem ao mesmo sistema de telemetria e podem compartilhar informações ou pressupostos de cálculo.
+
+**Evidências:** [comparação diária de energia e PR contra o SCADA](outputs/tables/fase_03_validacao_diaria_scada.csv) e [resumo da validação contra o SCADA](outputs/tables/fase_03_resumo_validacao_scada.csv).
+
+#### 4.5.4. Investigação da lacuna de transmissão de 15/10
+
+A investigação foi realizada individualmente por inversor e por dia, identificando diferenças superiores a cinco minutos entre registros consecutivos. Essa estratégia evita interpretar a ausência natural de registros entre dias como falha de transmissão.
+
+Foi identificada uma lacuna simultânea nos 20 inversores em 15/10/2026:
+
+| Indicador | Resultado |
+| --- | --- |
+| Última leitura antes da lacuna | 12:55 |
+| Primeira leitura após a lacuna | 14:35 |
+| Horários intermediários ausentes | 13:00 a 14:30 |
+| Intervalos ausentes por inversor | 19 |
+| Inversores afetados | 20 |
+| Total de registros ausentes | 380 |
+| Energia não capturada pela integração da potência | 1.634,1103 kWh |
+
+A energia não capturada foi estimada pela variação do contador acumulado entre as leituras anterior e posterior à lacuna, descontando a contribuição da leitura final, que já havia sido contabilizada pela integração da potência.
+
+O valor estimado explica aproximadamente 99,84% da divergência energética daquele dia e 98,10% da divergência mensal entre os métodos. A concordância entre o contador acumulado e o SCADA, associada à variação positiva do contador durante a lacuna, fornece forte evidência de uma interrupção na disponibilidade da telemetria, e não de uma perda equivalente de geração.
+
+A causa específica da ausência simultânea das leituras não foi determinada. A energia estimada de 1.634,11 kWh representa produção não capturada pelo método de integração da potência, não devendo ser contabilizada como perda operacional nem convertida em perda financeira nas fases posteriores.
+
+O contador acumulado foi considerado a referência mais adequada, nesta base, para representar a energia efetivamente registrada por dia. Para análises por intervalo, as lacunas devem continuar explícitas, sem imputação indiscriminada de potência ou PR.
+
+**Evidência:** [investigação das lacunas de transmissão](outputs/tables/fase_03_lacunas_transmissao_inversores.csv).
+
+### 4.6. Validação final e exportação da base integrada
+
+A base integrada foi submetida a verificações automáticas de integridade, incluindo a preservação dos registros e chaves originais, a ausência de duplicatas e chaves nulas, a ordenação temporal, a presença dos cinco atributos obrigatórios e a consistência dos indicadores calculados.
+
+| Indicador | Resultado |
+| --- | ---: |
+| Registros integrados | 90.540 |
+| Colunas finais | 42 |
+| Inversores | 20 |
+| Capacidade instalada total (kWp) | 2.975,70 |
+| Registros sem correspondência meteorológica | 240 |
+| Registros com PR calculado | 53.440 |
+| Registros sem PR e sem classificação | 37.100 |
+| Performance normal | 49.080 |
+| Baixa performance | 4.360 |
+| Valores ausentes (células) | 77.326 |
+| Chaves nulas | 0 |
+| Duplicatas por chave | 0 |
+| Registros fora do período | 0 |
+| Verificações finais aprovadas | 11 de 11 |
+
+Dos 77.326 valores ausentes, 74.200 correspondem aos 37.100 registros sem PR e aos mesmos 37.100 registros sem classificação. As demais 3.126 células ausentes correspondem às ausências nas variáveis integradas e na potência ativa convertida. O total representa células, e não quantidade de linhas descartadas.
+
+Todas as verificações finais foram aprovadas. A exportação foi realizada para `data/processed/base_integrada_5min.csv`, com 90.540 linhas e 42 colunas, preservando os registros fora dos critérios de elegibilidade do PR e os indicadores de rastreabilidade criados na Fase 2.
+
+A seleção dos registros para cada análise ou modelo será realizada conforme os respectivos objetivos, evitando descartar informações úteis antecipadamente.
+
+**Evidência:** [validação final da base integrada](outputs/tables/fase_03_validacao_final.csv).
+
+### 4.7. Reprodutibilidade e limitações
+
+A integração e a engenharia de atributos foram implementadas em [`src/fase_03_feature_engineering.py`](src/fase_03_feature_engineering.py), com os parâmetros e caminhos centralizados em [`src/config.py`](src/config.py). A execução depende das três bases processadas na Fase 2 e pode ser realizada a partir da raiz do repositório:
+
+```bash
+python src/fase_03_feature_engineering.py
+```
+
+A fase gera uma figura PNG a 300 DPI, nove tabelas de evidências em CSV e uma base integrada. Os arquivos CSV seguem o padrão de codificação UTF-8 com BOM, separador por vírgula e ponto decimal. A opção `EXIBIR_FIGURAS` controla a exibição das visualizações sem impedir sua exportação.
+
+As limitações e cuidados metodológicos para as fases seguintes são:
+
+- **Capacidade instalada:** a estimativa é derivada da telemetria, não de uma conferência independente dos projetos elétricos ou dos módulos instalados. As diferenças de capacidade devem ser consideradas antes de comparar a potência absoluta dos inversores.
+- **Cobertura dos indicadores:** intervalos sem meteorologia, potência válida ou irradiância suficiente não permitem cálculo confiável do PR. Ausência de telemetria não equivale a ausência de geração.
+- **PR superior a 1:** os valores foram preservados para análise; sua origem não foi individualmente confirmada nesta fase.
+- **Limitações do alvo:** baixa performance, conforme o limiar do enunciado, não implica necessariamente defeito operacional. O clipping na potência nominal, limitações sistêmicas de geração, condições ambientais e características do equipamento precisam ser considerados no diagnóstico.
+- **Validação energética:** a concordância com o SCADA demonstra consistência dos cálculos, não precisão independente das medições. A energia não capturada pela integração da potência não deve ser confundida com energia efetivamente perdida.
+- **Vazamento de dados:** o próprio `pr_intervalo` e qualquer transformação que revele diretamente a variável-alvo não devem ser empregados como atributos preditivos do classificador. A potência ativa participa diretamente da definição do alvo; seu uso e o das demais variáveis da fórmula deverão ser avaliados conforme a finalidade do modelo e as informações disponíveis em produção. Irradiância e capacidade instalada, isoladamente, não configuram necessariamente vazamento.
+- **Reconstruções e separação temporal:** os indicadores de rastreabilidade da Fase 2 deverão ser considerados na avaliação dos modelos, especialmente para evitar circularidade envolvendo `TODAYYIELD`, `BUSVOLTAGE` e valores reconstruídos, bem como o uso de informação futura indisponível no momento da previsão.
+- **Desbalanceamento:** a classe de baixa performance representa aproximadamente 8,16% dos registros classificados. A avaliação dos modelos deverá considerar o desempenho da classe minoritária e os custos dos erros de classificação.
+
+### 4.8. Conclusão da Fase 3
+
+A integração temporal foi concluída com a preservação dos 90.540 registros dos inversores e correspondência meteorológica de 99,7349%. Foram criados os cinco atributos obrigatórios, estimada uma capacidade instalada total de 2.975,70 kWp e classificados 53.440 registros, dos quais 4.360 (8,16%) apresentaram baixa performance conforme o limiar definido no enunciado.
+
+A identificação dos quatro grupos de capacidade instalada complementou a interpretação da distribuição de potência observada na Fase 1, especialmente para o inversor `2093517_1_10_3`. A comparação normalizada pelo PR será necessária para investigar o desempenho relativo dos equipamentos.
+
+A validação demonstrou concordância entre o contador acumulado e a energia registrada pelo SCADA (352,76 MWh). A divergência observada na integração de potência foi explicada principalmente pela lacuna simultânea de transmissão em 15/10, distinguindo a indisponibilidade de telemetria de perdas efetivas de geração.
+
+A base integrada foi validada e exportada com 42 colunas, sem duplicatas ou chaves nulas, constituindo a base de trabalho para a Fase 4. Nessa etapa serão investigadas as relações entre condições ambientais e geração, os inversores com desempenho reduzido, as causas prováveis das anomalias e as estimativas de perdas energéticas conforme os requisitos do enunciado, considerando também os eventos de limitação simultânea a 60 kW identificados nas fases anteriores.
+
+## 5. Próximas etapas do relatório
 
 | Fase | Estado |
 | --- | --- |
-| 3 — Integração e Engenharia de Atributos | A desenvolver |
 | 4 — Correlação e Análise de Performance | A desenvolver |
 | 5 — Modelo de Regressão | A desenvolver |
 | 6 — Modelo de Classificação | A desenvolver |
@@ -733,4 +1049,4 @@ A Fase 3 realizará a integração temporal dos dados, a estimativa da potência
 
 - Enunciado do Projeto Avaliativo — Machine Learning e Visão Computacional [T4], especialmente o dicionário de dados (seção 4), os requisitos das fases (seção 6) e as exigências de documentação (seção 7).
 - Bases de telemetria e resumo diário do SCADA de outubro de 2026, disponibilizadas para o projeto.
-- Código-fonte, tabelas e figuras das Fases 1 e 2, referenciados ao longo deste relatório.
+- Código-fonte, tabelas e figuras das Fases 1, 2 e 3, referenciados ao longo deste relatório.
